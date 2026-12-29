@@ -2,7 +2,7 @@
 import * as core from './core.js';
 import { app, appOf, categoryName, put, save, today } from './store.js';
 import { $, amount, closeDialog, date, h, icon, pct, showDialog, withUnit } from './ui.js';
-import { addEntry, checkInFields, isBehind, logFields, paceText, stepOf, toggleDone, whereText } from './goals.js';
+import { addEntry, checkInFields, isBehind, logFields, paceText, stepOf, toggleDone, weekText, whereText } from './goals.js';
 
 // Every goal is in one of these. The board counts them, and this window can show just one of them.
 export const GROUPS = { behind: 'To catch up', ok: 'On pace', soon: 'Not started', done: 'Finished', mind: 'Keep in mind' };
@@ -141,7 +141,7 @@ export function catchUpDialog() {
     const nests = kids.length > 0 || goal.kind === 'list';
     const plain = goal.kind === 'done' && !nests;
     const skip = h('button', { type: 'button', class: 'btn big', onclick: () => { last = null; seen(goal); go(at + 1); } }, plain ? 'Not yet' : 'Nothing new');
-    return [h('div', { class: 'stephead' }, h('small', {}, categoryName(goal.categoryId)), h('h3', {}, goal.title), h('p', { class: isBehind(ix, goal) ? 'behind' : 'muted' }, core.isMind(ix, goal) || plain ? paceText(ix, goal) : `${whereText(ix, goal)}. ${paceText(ix, goal)}`)),
+    return [h('div', { class: 'stephead' }, h('small', {}, categoryName(goal.categoryId)), h('h3', {}, goal.title), h('p', { class: isBehind(ix, goal) ? 'behind' : 'muted' }, core.isMind(ix, goal) || plain ? paceText(ix, goal) : `${whereText(ix, goal)}. ${paceText(ix, goal)}`), weekText(ix, goal) && h('p', { class: 'muted' }, weekText(ix, goal))),
       nests ? parts(goal) : plain ? h('button', { type: 'button', class: 'btn primary big', onclick: () => add(goal, 'Done', toggleDone(goal)) }, 'It’s done') : form(goal, add),
       nests ? h('button', { type: 'button', class: 'btn primary big', onclick: () => { last = null; seen(goal); go(at + 1); } }, 'Next') : skip];
   }

@@ -9,7 +9,7 @@ Goals are **not** in this repository: they are saved on the device and, when syn
 - `github.js`: reads and writes the data file, and reads the other apps' files, through the GitHub API
 - `store.js`: the data in memory, saving, syncing, and reading the connected apps (`READ`)
 - `access.js`: the passcode, this device's 30 days, and log-in and session counts. `gate.js` holds its screens.
-- `app.js`: the frame, the menu, the keyboard shortcuts, and when to redraw. `update.js` is the window that updates any goal. `board.js`, `goals.js`, `settings.js` and `celebrate.js` are the screens, `charts.js` every chart, and `ui.js` the shared pieces (forms, dialogs, drag and drop).
+- `app.js`: the frame, the menu, the keyboard shortcuts, and when to redraw. `update.js` is the window that updates any goal, and `month.js` has the monthly focus, the recap and the journal. `board.js`, `goals.js`, `settings.js` and `celebrate.js` are the screens, `charts.js` every chart, and `ui.js` the shared pieces (forms, dialogs, drag and drop).
 - `versions.js`: the version number and its history, shown only in Settings
 - `theme.js`: light, dark or match device. Runs before the page is drawn.
 - `sw.js`, `manifest.webmanifest`, `icons/`: install to the home screen, and open offline

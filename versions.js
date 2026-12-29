@@ -1,6 +1,16 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.8.0', date: '2026-12-29', changes: [
+    'Choose up to 5 goals to focus on each month. They come first on the board',
+    'A recap of each month: what was finished, what moved, and what slipped. It shows up on the board when a month ends, and Charts has them all',
+    'Give a book its number of pages, and a half-read book counts as half',
+    'Goals have a size: S, M, L or XL. Bigger ones count for more in every average',
+    'The Goals page is one line for each category until you open it',
+    'A quiet line says what each goal needs this week',
+    'Change any past update: its amount, day or note',
+    'Journal, in Charts or under J: every note and check-in in one place',
+  ] },
   { version: '1.7.0', date: '2026-12-29', changes: [
     'Catch up goes through your goals one at a time, starting with the one that has waited longest. Save, skip, or stop at any point. It is on the board, in the Update window, and under R',
   ] },
