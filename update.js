@@ -1,6 +1,6 @@
-// update.js: the one window for updating any goal. It lists every goal by category, and each is updated in place.
+// update.js: the window for updating any goal, and the guided catch-up that goes through them one at a time.
 import * as core from './core.js';
-import { app, appOf, today } from './store.js';
+import { app, appOf, categoryName, put, save, today } from './store.js';
 import { $, amount, closeDialog, date, h, icon, pct, showDialog, withUnit } from './ui.js';
 import { addEntry, checkInFields, isBehind, logFields, paceText, stepOf, toggleDone, whereText } from './goals.js';
 
@@ -8,15 +8,11 @@ import { addEntry, checkInFields, isBehind, logFields, paceText, stepOf, toggleD
 export const GROUPS = { behind: 'To catch up', ok: 'On pace', soon: 'Not started', done: 'Finished', mind: 'Keep in mind' };
 export const groupOf = (ix, g) => ({ mind: 'mind', done: 'done', behind: 'behind', upcoming: 'soon' })[core.standing(ix, g, today()).state] ?? 'ok';
 
-export function updateDialog(group = 'all') {
-  let shown = group;
+// Rows of goals that are updated in place. Only one form is open at a time, and draw() is called after every change.
+function editable(list, draw) {
   let parent = null; // the goal whose sub-goals are unfolded
   let open = null; // the goal whose form is open
   const saved = new Map(); // what was saved in this window, by goal, so that it can be undone here
-  const search = h('input', { type: 'search', placeholder: 'Find a goal', 'aria-label': 'Find a goal', autocomplete: 'off', oninput: () => draw() });
-  const chips = h('div', { class: 'chips small', role: 'group', 'aria-label': 'Which goals' });
-  const list = h('div', { class: 'updates' });
-
   const keepPlace = (id) => {
     const at = list.querySelector(`[data-goal="${CSS.escape(id)}"]`);
     at?.focus({ preventScroll: true });
@@ -28,9 +24,10 @@ export function updateDialog(group = 'all') {
     draw();
     keepPlace(goal.id);
   };
-  const add = (goal, value, day = today(), note = '') => done(goal, goal.kind === 'level' ? withUnit(value, goal.unit) : `${value < 0 ? '−' : '+'}${amount(Math.abs(value), goal.unit)}`, addEntry(goal, value, day, note));
+  const said = (goal, value) => (goal.kind === 'level' ? withUnit(value, goal.unit) : `${value < 0 ? '−' : '+'}${amount(Math.abs(value), goal.unit)}`);
 
-  function form(goal) {
+  // saved is called with the goal, what to say about it, and what takes it back.
+  function form(goal, saved = done) {
     const error = h('p', { class: 'error', role: 'alert' });
     const mind = goal.kind === 'mind';
     return h('form', { class: 'upform', onsubmit: (e) => {
@@ -39,8 +36,8 @@ export function updateDialog(group = 'all') {
       const value = Number(f.get('value'));
       if (mind && !value) return void (error.textContent = 'Choose how it has been going.');
       if (goal.kind !== 'level' && !value) return void (error.textContent = 'Enter an amount.');
-      if (mind) done(goal, core.FEELINGS[value], addEntry(goal, value, f.get('date'), f.get('note').trim()));
-      else add(goal, value, f.get('date'), f.get('note').trim());
+      if (mind) saved(goal, core.FEELINGS[value], addEntry(goal, value, f.get('date'), f.get('note').trim()));
+      else saved(goal, said(goal, value), addEntry(goal, value, f.get('date'), f.get('note').trim()));
     } }, mind ? checkInFields(goal) : logFields(goal), error, h('button', { class: 'btn primary big' }, mind ? 'Save check-in' : 'Save progress'));
   }
 
@@ -64,13 +61,24 @@ export function updateDialog(group = 'all') {
       : from ? h('small', {}, from)
       : nests ? h('strong', {}, pct(core.progressAt(ix, goal)))
       : plain ? h('button', { type: 'button', class: 'btn', 'aria-label': `${finished ? 'Not done yet' : 'Done'}: ${goal.title}`, onclick: () => done(goal, finished ? 'Not done' : 'Done', toggleDone(goal)) }, finished ? 'Not done' : 'Done')
-      : ['total', 'limit'].includes(goal.kind) && stepOf(goal) === 1 ? h('button', { type: 'button', class: 'btn', 'aria-label': `Add 1 to ${goal.title}`, onclick: () => add(goal, 1) }, '+1')
+      : ['total', 'limit'].includes(goal.kind) && stepOf(goal) === 1 ? h('button', { type: 'button', class: 'btn', 'aria-label': `Add 1 to ${goal.title}`, onclick: () => done(goal, said(goal, 1), addEntry(goal, 1, today())) }, '+1')
       : h('button', { type: 'button', class: 'btn', 'aria-label': `Update ${goal.title}`, onclick: toggle }, goal.kind === 'mind' ? 'Check in' : goal.kind === 'level' ? 'Set' : 'Add');
     const can = !from && !plain && goal.kind !== 'list' || nests;
     return h('li', { class: isOpen ? 'isopen' : null }, h('div', { class: 'uprow' },
       can ? h('button', { type: 'button', class: 'upname', 'data-goal': goal.id, 'aria-expanded': String(isOpen), onclick: toggle }, text) : h('div', { class: 'upname', 'data-goal': goal.id, tabindex: -1 }, text), act),
     isOpen && (nests ? h('ul', { class: 'upkids' }, kids.map((k) => row(ix, k))) : form(goal)));
   }
+
+  return { row, form, saved };
+}
+
+export function updateDialog(group = 'all') {
+  let shown = group;
+  const search = h('input', { type: 'search', placeholder: 'Find a goal', 'aria-label': 'Find a goal', autocomplete: 'off', oninput: () => draw() });
+  const chips = h('div', { class: 'chips small', role: 'group', 'aria-label': 'Which goals' });
+  const list = h('div', { class: 'updates' });
+
+  const { row, saved } = editable(list, () => draw());
 
   function draw() {
     const ix = core.index(app.data);
@@ -93,8 +101,77 @@ export function updateDialog(group = 'all') {
       hidden.length ? h('p', { class: 'muted' }, `${hidden.length} more ${hidden.length === 1 ? 'goal updates by itself' : 'goals update by themselves'} from ${apps}.`) : '');
   }
   draw();
-  showDialog('Update goals', date(today(), { weekday: 'long', month: 'long' }), h('div', { class: 'uptop' }, h('div', { class: 'find' }, search, h('button', { type: 'button', class: 'btn', onclick: closeDialog }, 'Close')), chips), list);
+  showDialog('Update goals', date(today(), { weekday: 'long', month: 'long' }), h('div', { class: 'uptop' }, h('div', { class: 'find' }, search, h('button', { type: 'button', class: 'btn', onclick: closeDialog }, 'Close')), chips), waiting().length > 0 && h('button', { type: 'button', class: 'btn guided', onclick: catchUpDialog }, `Catch up one at a time (${waiting().length})`), list);
   // On a phone this would open the keyboard over the list.
   if (matchMedia('(hover: hover)').matches) search.focus();
   else $('dialog').querySelector('.chips [aria-pressed="true"]')?.focus();
+}
+
+// ---------- catching up ----------
+// One goal at a time, starting with the one that has waited longest. Saving or skipping a goal moves it to the back, and it
+// does not come up again that day, so stopping halfway loses nothing.
+const seenId = (g) => `seen:${g.id}`;
+export function waiting(ix = core.index(app.data)) {
+  const seen = new Map(app.data.settings.filter((x) => x.id.startsWith('seen:')).map((x) => [x.id, x.at]));
+  const from = new Date(`${today()}T00:00`).getTime();
+  const places = new Map(core.categories(app.data).map((c, i) => [c.id, i]));
+  return ix.goals.filter((g) => g.year === app.year && !g.parentId && (core.isMind(ix, g) || core.progressAt(ix, g) < 1) && (!g.source || ix.kids(g.id).length))
+    .map((g) => ({ g, at: Math.max(seen.get(seenId(g)) ?? 0, ...core.family(ix, g).flatMap((x) => ix.entries(x.id).filter((e) => !e.feed).map((e) => e.createdAt))), place: places.get(g.categoryId) ?? 999 }))
+    .filter((x) => x.at < from).sort((a, b) => a.at - b.at || a.place - b.place).map((x) => x.g);
+}
+
+export function catchUpDialog() {
+  const queue = waiting().map((g) => g.id);
+  const total = queue.length;
+  const box = h('div', { class: 'catchup' });
+  let at = 0;
+  let count = 0;
+  let last = null; // the update just saved, which can be undone on the next goal
+  const seen = (goal) => { put('settings', { id: seenId(goal), at: Date.now() }); save(); };
+  const go = (to) => { at = to; draw(); $('dialog').scrollTop = 0; };
+  const add = (goal, text, undo) => {
+    count++;
+    last = { title: goal.title, text, undo, from: at };
+    go(at + 1);
+  };
+
+  function step(ix, goal) {
+    const { form } = editable(box, () => draw());
+    const kids = ix.kids(goal.id);
+    const nests = kids.length > 0 || goal.kind === 'list';
+    const plain = goal.kind === 'done' && !nests;
+    const skip = h('button', { type: 'button', class: 'btn big', onclick: () => { last = null; seen(goal); go(at + 1); } }, plain ? 'Not yet' : 'Nothing new');
+    return [h('div', { class: 'stephead' }, h('small', {}, categoryName(goal.categoryId)), h('h3', {}, goal.title), h('p', { class: isBehind(ix, goal) ? 'behind' : 'muted' }, core.isMind(ix, goal) || plain ? paceText(ix, goal) : `${whereText(ix, goal)}. ${paceText(ix, goal)}`)),
+      nests ? parts(goal) : plain ? h('button', { type: 'button', class: 'btn primary big', onclick: () => add(goal, 'Done', toggleDone(goal)) }, 'It’s done') : form(goal, add),
+      nests ? h('button', { type: 'button', class: 'btn primary big', onclick: () => { last = null; seen(goal); go(at + 1); } }, 'Next') : skip];
+  }
+  // A goal with sub-goals shows them all, and each is updated in place.
+  function parts(goal) {
+    const list = h('ul', { class: 'updates' });
+    const { row, saved } = editable(list, () => draw());
+    let known = 0;
+    const draw = () => {
+      const ix = core.index(app.data);
+      count += saved.size - known;
+      known = saved.size;
+      list.replaceChildren(...ix.kids(goal.id).map((k) => row(ix, k)));
+      if (!ix.kids(goal.id).length) list.append(h('li', { class: 'muted' }, 'Nothing on this list yet. Add to it from the Goals tab.'));
+    };
+    draw();
+    return list;
+  }
+
+  function draw() {
+    const ix = core.index(app.data);
+    while (at < total && !ix.byId.has(queue[at])) at++;
+    const goal = ix.byId.get(queue[at]);
+    box.replaceChildren(...[
+      total > 0 && h('div', { class: 'steprow' }, h('div', { class: 'bar', role: 'progressbar', 'aria-label': 'Goals gone through', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': at }, h('i', { css: { width: `${at / total * 100}%` } })), h('small', {}, goal ? `${at + 1} of ${total}` : `${total} of ${total}`)),
+      last && h('p', { class: 'just', role: 'status' }, icon('check', 16), h('span', {}, `${last.title}: ${last.text}`), h('button', { type: 'button', class: 'btn quiet', onclick: () => { const { undo, from } = last; undo(); last = null; count--; go(from); } }, 'Undo')),
+      goal ? step(ix, goal) : [h('h3', {}, 'You’re all caught up'), h('p', { class: 'muted' }, count ? `${count} ${count === 1 ? 'update' : 'updates'} saved.` : 'Nothing else needs an update today.'), h('button', { type: 'button', class: 'btn primary big', onclick: closeDialog }, 'Close')],
+      goal && at > 0 && h('button', { type: 'button', class: 'btn quiet', onclick: () => { last = null; go(at - 1); } }, 'Back'),
+    ].flat(3).filter(Boolean));
+  }
+  draw();
+  showDialog('Catch up', date(today(), { weekday: 'long', month: 'long' }), box);
 }

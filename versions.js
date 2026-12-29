@@ -1,6 +1,9 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.7.0', date: '2026-12-29', changes: [
+    'Catch up goes through your goals one at a time, starting with the one that has waited longest. Save, skip, or stop at any point. It is on the board, in the Update window, and under R',
+  ] },
   { version: '1.6.0', date: '2026-12-29', changes: [
     'Update any goal from one window: press Update, find the goal, and change it right there',
     'A new board about the whole year: where your goals stand, the last 7 days, every category, and progress each month. Tiles for single goals are only there if you add them',

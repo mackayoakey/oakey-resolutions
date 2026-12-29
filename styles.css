@@ -358,10 +358,10 @@ dialog { border: 0; padding: 0; color: var(--ink); background: var(--card); }
 #tip { position: fixed; z-index: 30; padding: 5px 9px; border-radius: 6px; background: var(--ink); color: var(--on-ink); font-size: 14px; pointer-events: none; white-space: nowrap; }
 
 /* ---- updating goals ---- */
-#dialog:has(.updates) { height: 90dvh; }
+#dialog:has(.uptop) { height: 90dvh; }
 .uptop { position: sticky; top: -20px; z-index: 2; margin: 0 -22px; padding: 6px 22px 8px; background: var(--card); }
 .find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-#dialog:has(.updates) .dhead .icon { display: none; }
+#dialog:has(.uptop) .dhead .icon { display: none; }
 .uptop .chips { flex-wrap: nowrap; overflow-x: auto; margin: 10px -22px 0; padding: 2px 22px; scrollbar-width: none; }
 .uptop .chips > * { background: var(--soft); padding: 8px 12px; flex: none; }
 .uptop .chips [aria-pressed='true'] { background: var(--ink); }
@@ -376,6 +376,15 @@ dialog { border: 0; padding: 0; color: var(--ink); background: var(--card); }
 .upname small.behind { color: var(--behind); }
 .uprow .btn { min-width: 58px; }
 .just { display: flex; align-items: center; gap: 6px; }
+.guided { width: 100%; margin-top: 8px; }
+.weektop .figure { margin: 0; }
+.catchup { display: grid; gap: 14px; }
+.steprow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.steprow .bar { margin: 0; }
+.stephead h3 { margin: 2px 0 4px; font-size: 22px; line-height: 1.15; letter-spacing: -.02em; }
+.catchup > .just { padding: 4px 4px 4px 12px; border-radius: 8px; background: var(--soft); }
+.catchup > .just span { flex: 1; min-width: 0; }
+.catchup .upform { padding: 0; }
 .upkids { margin: 0 0 10px 6px; padding-left: 14px; border-left: 3px solid var(--h1); }
 .upkids li:first-child { border-top: 0; }
 .upform { padding: 4px 0 18px; }
