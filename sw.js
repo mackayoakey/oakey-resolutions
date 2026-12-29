@@ -1,10 +1,10 @@
-// Opens the app without a connection. Change CACHE with every release, and list any new file in SHELL.
+// Opens the app without a connection. Put the new version in CACHE with every release, and list any new file in SHELL.
 //
 // The whole app is saved in one go, and always opened from that saved copy. So airplane mode and a weak signal work the
 // same as being online, and files from two versions never mix. A new version is fetched in the background, and the
 // page then reloads itself when nothing is being typed.
 const PREFIX = 'resolutions-';
-const CACHE = `${PREFIX}v7`;
+const CACHE = `${PREFIX}1.3.0`; // the version at the top of versions.js
 const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'versions.js', 'app.js', 'store.js', 'access.js', 'account.js', 'gate.js', 'core.js', 'sources.js', 'github.js', 'ui.js', 'charts.js', 'board.js', 'goals.js', 'settings.js', 'celebrate.js',
   'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const OURS = new Set(SHELL.map((u) => new URL(u, self.registration.scope).pathname));

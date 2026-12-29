@@ -42,13 +42,49 @@ test('the heatmap counts updates of a goal and its parts by day', () => {
   assert.equal(days.get('2027-01-05').length, 2);
 });
 
-test('the board has a tile for each goal, keeps saved changes, and drops removed ones', () => {
+test('the board waits for enough goals, unless the person already arranged one', () => {
+  const d = data({ goals: ['g', 'h', 'i'].map((x) => goal(x)) });
+  assert.equal(core.hasBoard(d, 2027), false);
+  d.goals.push(goal('part', { parentId: 'g' }));
+  assert.equal(core.hasBoard(d, 2027), false);
+  d.goals.push(goal('j'));
+  assert.equal(core.hasBoard(d, 2027), true);
+  assert.equal(core.hasBoard(data({ goals: [goal('g')], blocks: [{ id: 'block:year', of: 'year', order: 0, updatedAt: 1 }] }), 2027), true);
+});
+
+test('an arranged board keeps its order, and new goals join after the last goal', () => {
   const d = data({ goals: [goal('g'), goal('h')] });
   assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['year', 'catchup', 'heat', 'goal:g', 'goal:h', 'goals']);
-  d.blocks = [{ id: 'block:goal:h', of: 'goal:h', size: 'wide', order: -500, updatedAt: 1 }, { id: 'block:heat', of: 'heat', order: 1, deleted: true, updatedAt: 1 }, { id: 'x', of: 'goal:gone', order: 1, updatedAt: 1 }];
+  d.blocks = ['goal:h', 'goals', 'year', 'goal:g', 'catchup'].map((of, i) => ({ id: `block:${of}`, of, order: i * 10, updatedAt: 1 }));
+  d.blocks.push({ id: 'block:heat', of: 'heat', order: 1, deleted: true, updatedAt: 1 }, { id: 'x', of: 'goal:gone', order: 1, updatedAt: 1 });
+  d.goals.push(goal('new'));
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['goal:h', 'goals', 'year', 'goal:g', 'goal:new', 'catchup']);
+  // Handing it back brings the standard board, with what was removed.
+  d.blocks = d.blocks.map((b) => ({ ...b, auto: true }));
+  assert.equal(core.isArranged(d), false);
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['year', 'catchup', 'heat', 'goal:g', 'goal:h', 'goal:new', 'goals']);
+});
+
+test('changing or removing one tile leaves the board arranging itself', () => {
+  const d = data({ goals: ['g', 'h', 'i', 'j'].map((x) => goal(x)) });
+  d.blocks = [{ id: 'block:goal:h', of: 'goal:h', size: 'large', chart: 'line', order: null, updatedAt: 1 }, { id: 'block:heat', of: 'heat', order: null, deleted: true, updatedAt: 1 }];
+  assert.equal(core.isArranged(d), false);
   const now = core.blocks(d, 2027);
-  assert.deepEqual(now.map((b) => b.of), ['goal:h', 'year', 'catchup', 'goal:g', 'goals']);
-  assert.equal(now[0].size, 'wide');
+  assert.deepEqual(now.map((b) => b.of), ['year', 'catchup', 'goal:g', 'goal:h', 'goal:i', 'goal:j', 'goals']);
+  assert.equal(now[3].chart, 'line');
+});
+
+test('with many goals, each category keeps a tile and finished goals give theirs up', () => {
+  const cats = ['a', 'b', 'c'].map((id, order) => ({ id, name: id, order, updatedAt: 1 }));
+  const goals = [...Array(12)].map((_, i) => goal(`a${i}`, { order: i })).concat(goal('b0', { categoryId: 'b', order: 50 }), goal('c0', { categoryId: 'c', order: 60 }));
+  const d = data({ categories: cats, goals, entries: [entry('a0', '2027-01-05', 100)] });
+  const of = core.blocks(d, 2027).map((b) => b.of);
+  const tiles = of.filter((x) => x.startsWith('goal:'));
+  assert.equal(tiles.length, core.GOAL_TILES);
+  assert.ok(tiles.includes('goal:b0') && tiles.includes('goal:c0') && !tiles.includes('goal:a0'));
+  assert.ok(of.includes('categories'));
+  // Choosing a category shows that category's own goals.
+  assert.deepEqual(core.blocks(d, 2027, (g) => g.categoryId === 'b').filter((b) => b.of.startsWith('goal:')).map((b) => b.of), ['goal:b0']);
 });
 
 test('parts are read from lines, with or without a number', () => {

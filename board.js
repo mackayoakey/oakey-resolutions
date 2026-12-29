@@ -1,14 +1,14 @@
 // board.js: the board and its tiles, plus the Charts and Orbit screens.
 import * as core from './core.js';
 import * as charts from './charts.js';
-import { app, appOf, categoryName, put, save, scope, today } from './store.js';
+import { app, appOf, categoryName, categoryOptions, put, save, scope, today } from './store.js';
 import { amount, choice, closeDialog, date, field, formDialog, grip, h, options, pct, removeButton, sortable, toast, withUnit, MONTHS } from './ui.js';
-import { dayDialog, emptyYear, entryText, isBehind, logButton, logDialog, paceText, scaleOf, whereText } from './goals.js';
+import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, logButton, logDialog, paceText, scaleOf, whereText } from './goals.js';
 
 const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
 const GENERAL = { year: 'The year so far', catchup: 'Catch up on these', heat: 'Daily heatmap', goals: 'All goals', categories: 'Categories', recent: 'Latest updates', orbit: 'Orbit' };
 const GENERAL_SIZE = { year: 'large', catchup: 'wide', heat: 'wide', goals: 'full', categories: 'tall', recent: 'tall', orbit: 'large' };
-const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Parts', recent: 'Updates' };
+const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Sub-goals', recent: 'Updates' };
 const CATEGORY_CHARTS = { goals: 'Its goals', line: 'Line', heat: 'Heatmap', number: 'Number' };
 
 const kindOf = (of) => of.split(':')[0];
@@ -19,6 +19,7 @@ export function bestChart(ix, g) {
   if (ix.kids(g.id).length) return 'parts';
   if (g.kind === 'done') return 'number';
   if (g.kind === 'level') return 'line';
+  if (g.kind === 'limit') return 'months';
   if (canDot(g) && g.target <= 40) return 'dots';
   if (/^[$€£]/.test(g.unit ?? '')) return 'gauge';
   return 'months';
@@ -143,9 +144,10 @@ function categoryTile(view, id, b) {
 
 // ---------- the board ----------
 
-const saveBlock = ({ id, of, chart, size, order }, more) => {
-  const old = app.data.blocks.find((x) => x.id === id);
-  put('blocks', { ...old, id, of, chart, size, order, deleted: false, ...more });
+// A tile's place is saved only when the person moves tiles. Until then the board keeps arranging itself.
+const saveBlock = ({ id, of, chart, size }, more) => {
+  const old = app.data.blocks.find((x) => x.id === id && !x.auto);
+  put('blocks', { ...old, id, of, chart, size, order: old?.order ?? null, deleted: false, auto: false, ...more });
 };
 
 // Tiles left at their own size may stretch, so the board has no holes. Sizes the person chose never change.
@@ -167,27 +169,46 @@ function fit(ix, list) {
 
 export function boardScreen() {
   const view = scope();
-  if (!view.all.length) return [emptyYear()];
-  // With a category chosen, only its own goals stay on the board.
-  const list = core.blocks(app.data, app.year).filter((b) => !app.category || (kindOf(b.of) === 'goal' ? view.goals.some((g) => `goal:${g.id}` === b.of) : kindOf(b.of) !== 'category' || idOf(b.of) === app.category));
+  if (!core.hasBoard(app.data, app.year)) return starting(view);
+  const inside = new Set(view.goals);
+  // With a category chosen, the board is made of its goals alone.
+  const list = core.blocks(app.data, app.year, app.category ? (g) => inside.has(view.ix.byId.get(g.id)) : undefined)
+    .filter((b) => !app.category || (b.of !== 'categories' && (kindOf(b.of) !== 'category' || idOf(b.of) === app.category)));
   const root = h('div', { class: 'board' }, fit(view.ix, list).map((b, i) => {
     const t = tile(b, view);
+    const title = `Options for ${t.title}.${app.category ? '' : ' Drag it or use the arrow keys to move it.'}`;
     return h('section', { class: `card tile ${b.size}`, 'data-id': b.id },
-      h('header', {}, h('h2', {}, t.href ? h('a', { href: t.href }, t.title) : t.title), grip(`Options for ${t.title}. Drag it or use the arrow keys to move it.`, () => blockDialog(list[i]))), t.body);
+      h('header', {}, h('h2', {}, t.href ? h('a', { href: t.href }, t.title) : t.title), grip(title, () => blockDialog(list[i]))), t.body);
   }));
-  sortable([root], { handle: '.grip', ondrop: (_, ids) => {
-    const byId = new Map(core.blocks(app.data, app.year).map((b) => [b.id, b]));
-    // With a filter on, only some tiles are here, so they trade the places they already had.
-    const places = ids.map((id) => byId.get(id).order).sort((a, b) => a - b);
-    const whole = ids.length === byId.size;
-    ids.forEach((id, i) => {
-      const order = whole ? i * 10 : places[i];
-      if (byId.get(id).order !== order) saveBlock(byId.get(id), { order });
-    });
-    save();
-  } });
+  // Tiles are moved on the whole board, not on one category's part of it.
+  if (!app.category) {
+    sortable([root], { handle: '.grip', ondrop: (_, ids) => {
+      const byId = new Map(list.map((b) => [b.id, b]));
+      // Every place is saved, so the rest of the board stays where it was too.
+      ids.forEach((id, i) => saveBlock(byId.get(id), { order: i * 10 }));
+      save();
+    } });
+  }
   return [root];
 }
+
+// Before there is enough for a board: how many goals to go, and the goals so far.
+function starting(view) {
+  const n = view.all.length;
+  const left = core.BOARD_AT - n;
+  return [h('section', { class: 'card empty' }, h('h2', {}, n ? `${left} more ${left === 1 ? 'goal' : 'goals'} and your board is ready` : `No goals for ${app.year} yet`),
+    h('p', { class: 'muted' }, `Once you have ${core.BOARD_AT} goals, your board makes itself, and it keeps up as you add more.`),
+    h('div', { class: 'steps', role: 'img', 'aria-label': `${n} of ${core.BOARD_AT} goals` }, Array.from({ length: core.BOARD_AT }, (_, i) => h('span', { class: i < n ? 'on' : '' }))),
+    h('button', { class: 'btn primary', onclick: () => goalDialog() }, 'New goal')), n > 0 && goalsScreen()];
+}
+
+// Shown under a board the person has arranged.
+export const autoButton = () => core.isArranged(app.data) && h('button', { class: 'btn quiet', onclick: () => {
+  const before = app.data.blocks.filter((b) => !b.auto);
+  for (const b of before) put('blocks', { ...b, auto: true });
+  save();
+  toast('The board arranges itself again', () => { for (const b of before) put('blocks', b); save(); });
+} }, 'Arrange the board for me');
 
 export function blockDialog(block) {
   const { ix, all, cats } = scope();
@@ -196,7 +217,7 @@ export function blockDialog(block) {
   const what = h('select', { name: 'of' },
     h('optgroup', { label: 'Everything' }, options(Object.entries(GENERAL).map(([k, v]) => [k, have.has(k) && k !== block?.of ? `${v} (on the board)` : v]), b.of)),
     all.length > 0 && h('optgroup', { label: 'One goal' }, options(all.map((g) => [`goal:${g.id}`, g.title]), b.of)),
-    cats.length > 0 && h('optgroup', { label: 'One category' }, options(cats.map((c) => [`category:${c.id}`, c.name]), b.of)));
+    cats.length > 0 && h('optgroup', { label: 'One category' }, options(categoryOptions().map(([id, name]) => [`category:${id}`, name]), b.of)));
   const as = h('div', { class: 'field' });
   const sizes = h('div', { class: 'field' });
   const preview = h('div', { class: 'preview', 'aria-hidden': 'true', inert: true });
@@ -230,7 +251,7 @@ export function blockDialog(block) {
       else {
         // A standard block that was removed comes back under its own id. Anything else is a new one.
         const id = have.has(what.value) || kindOf(what.value) === 'category' ? core.newId() : standard;
-        saveBlock({ id, ...next, order: block?.order ?? Math.min(0, ...core.blocks(app.data, app.year).map((x) => x.order)) - 10 });
+        saveBlock({ id, ...next }, { order: block ? block.order : Math.min(-100, ...core.blocks(app.data, app.year).map((x) => x.order)) - 10 });
         if (block) saveBlock(block, { deleted: true });
       }
       save();
@@ -244,7 +265,7 @@ export function chartsScreen() {
   const view = scope();
   const { ix, goals, cats, inside } = view;
   if (!view.all.length) return [emptyYear()];
-  const groups = [...cats.map((c) => [c.name, inside(c.id)]), ['No category', inside('none')]].filter(([, list]) => list.length);
+  const groups = [...cats.filter((c) => !c.parentId).map((c) => [c.name, inside(c.id)]), ['No category', inside('none')]].filter(([, list]) => list.length);
   const ends = MONTHS.map((_, i) => `${app.year}-${String(i + 1).padStart(2, '0')}-31`);
   const shown = MONTHS.map((_, i) => `${app.year}-${String(i + 1).padStart(2, '0')}` <= today().slice(0, 7));
   const { p, words } = headline(ix, goals);
@@ -252,7 +273,7 @@ export function chartsScreen() {
     h('section', { class: 'card wide' }, h('h2', {}, 'The year so far'), h('div', { class: 'headline' }, h('strong', {}, pct(p)), h('span', {}, words)), charts.line(ix, goals, app.year)),
     h('section', { class: 'card wide' }, h('h2', {}, 'Daily heatmap'), charts.heatmap(ix, goals, app.year, dayDialog)),
     !app.category && h('section', { class: 'card wide' }, h('h2', {}, 'Categories'), h('div', { class: 'minis' }, groups.map(([name, list]) => h('div', {}, h('p', { class: 'between' }, h('strong', {}, name), h('span', {}, pct(average(list.map((g) => core.progressAt(ix, g)))))), charts.line(ix, list, app.year, { small: true }))))),
-    h('section', { class: 'card wide' }, h('h2', {}, 'Goals'), h('div', { class: 'minis' }, goals.map((g) => h('a', { href: `#/goal/${g.id}` }, h('p', { class: 'between' }, h('strong', {}, g.title), h('span', {}, pct(core.progressAt(ix, g)))), g.kind === 'total' || core.rollup(ix, g) ? charts.months(ix, g, app.year) : charts.line(ix, [g], app.year, { small: true }))))),
+    h('section', { class: 'card wide' }, h('h2', {}, 'Goals'), h('div', { class: 'minis' }, goals.map((g) => h('a', { href: `#/goal/${g.id}` }, h('p', { class: 'between' }, h('strong', {}, g.title), h('span', {}, pct(core.progressAt(ix, g)))), ['total', 'limit'].includes(g.kind) || core.rollup(ix, g) ? charts.months(ix, g, app.year) : charts.line(ix, [g], app.year, { small: true }))))),
     h('section', { class: 'card wide' }, h('h2', {}, 'Where things stood at the end of each month'), h('div', { class: 'scroller', tabindex: 0, role: 'region', 'aria-label': 'Month table' }, h('table', { class: 'monthly' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Goal'), MONTHS.map((m) => h('th', { scope: 'col' }, m)))),
       h('tbody', {}, goals.map((g) => h('tr', {}, h('th', { scope: 'row' }, g.title), ends.map((d, i) => h('td', {}, shown[i] ? pct(core.progressAt(ix, g, d)) : ''))))))))),

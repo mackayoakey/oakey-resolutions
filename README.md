@@ -4,7 +4,7 @@ A personal goal tracking web app. It is a static site with no backend, served by
 Goals are **not** in this repository: they are saved on the device and, when sync is on, in one JSON file (`data/resolutions.json`) in a private repository.
 
 ## Files
-- `core.js`: goal logic (progress, pace, parts, charts' numbers, the board, ideas, joining two copies of the data). No screen code.
+- `core.js`: goal logic (progress, pace, categories, sub-goals, charts' numbers, the board, ideas, joining two copies of the data). No screen code.
 - `sources.js`: turns data from Personal Bests and Oakey LTM into progress for linked goals. No screen code or network.
 - `github.js`: reads and writes the data file, and reads the other apps' files, through the GitHub API
 - `store.js`: the data in memory, saving, syncing, and reading the connected apps (`READ`)
@@ -31,7 +31,13 @@ A goal can take its progress from another app instead of typed updates (`goal.so
 The sync token must include both repositories. Resolutions only reads them. Progress is copied into the goals file as entries marked `feed`.
 
 ## Shipping a change
-1. Bump `CACHE` in `sw.js` and add an entry at the top of `versions.js`. List any new file in `SHELL` (a test checks this).
+1. Give it a version: add an entry at the top of `versions.js`, in plain words, and put the same number in `CACHE` in `sw.js`. List any new file in `SHELL`.
+   - `1.4.0` to `1.5.0`: something new, or a visible change to how something works
+   - `1.4.0` to `1.4.1`: a fix, or a small touch-up
+   - `1.4.0` to `2.0.0`: a redesign, or a change to how the data is saved
+   - No new version for changes that never reach the app: tests, this file, workflows
+
+   `npm test` fails when the app's files differ from `main` without a new version. It also runs on every pull request.
 2. Run `npm test`, and check the screens at phone size (390×844).
 3. Merge to `main`. Pages updates in a minute or two.
 

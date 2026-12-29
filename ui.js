@@ -68,6 +68,7 @@ export function showDialog(title, sub, ...body) {
 export function formDialog(title, sub, body, { save = 'Save', onsave, extra }) {
   const error = h('p', { class: 'error', role: 'alert' });
   const form = h('form', {
+    oninput: () => { error.textContent = ''; },
     onsubmit: async (e) => {
       e.preventDefault();
       const problem = await onsave(new FormData(form));
