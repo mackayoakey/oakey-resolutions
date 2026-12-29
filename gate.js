@@ -2,9 +2,9 @@
 import * as access from './access.js';
 import { app, save } from './store.js';
 import { field, h } from './ui.js';
-import { connectForm, signInForm } from './settings.js';
+import { connectForm } from './settings.js';
 
-const state = { fresh: false, connect: false, passed: false, reset: false, forgot: false };
+const state = { fresh: false, passed: false, reset: false, forgot: false };
 
 const screen = (title, ...body) => h('section', { class: 'gate card' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 64, height: 64 }), h('h1', {}, title), body);
 const link = (text, onclick) => h('button', { type: 'button', class: 'btn quiet', onclick }, text);
@@ -20,19 +20,17 @@ export function gate(asked, redraw) {
       return asked ? null : screen('Opening…', h('p', { class: 'muted', role: 'status' }, 'Checking your goals on GitHub.'));
     }
     if (!lock && !app.cfg && !app.data.onboarded && !state.fresh) {
-      if (state.connect) return screen('Connect with a token', connectForm(() => set({ connect: false })), link('Back', () => set({ connect: false })));
-      return screen('Welcome to Resolutions', signInForm(() => set({})),
-        h('details', {}, h('summary', {}, 'Other ways to start'), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => set({ fresh: true }) }, 'Use only on this device'), h('button', { class: 'btn', onclick: () => set({ connect: true }) }, 'Use an access token'))));
+      return screen('Welcome to Resolutions', connectForm(() => set({})), link('Use only on this device', () => set({ fresh: true })));
     }
     return create(set);
   }
   if (access.isOpen()) return null;
-  if (state.passed && !access.device()) return name(set);
+  if (state.passed && !access.isNamed()) return name(set);
   return state.forgot ? forgot(set) : enter(lock, set);
 }
 
 function done(set) {
-  if (access.device()) {
+  if (access.isNamed()) {
     access.signIn();
     save();
     set({ passed: false, reset: false });
@@ -71,14 +69,15 @@ function enter(lock, set) {
 }
 
 function name(set) {
-  return screen('Name this device', h('p', { class: 'muted' }, 'You will see it in Settings, next to when it was used.'), h('form', { onsubmit: (e) => {
+  const error = h('p', { class: 'error', role: 'alert' });
+  return screen('Name this device', h('p', { class: 'muted' }, 'Include “Mackay” in the name. You will see it in Settings, next to when it was used.'), h('form', { onsubmit: (e) => {
     e.preventDefault();
     const text = new FormData(e.target).get('name').trim();
-    if (!text) return;
+    if (!access.isOurs(text)) return void (error.textContent = access.NAME_RULE);
     access.signIn(text);
     save();
     set({ passed: false });
-  } }, field('Device name', h('input', { name: 'name', required: true, maxlength: 40, value: `My ${access.guessName()}`, autocomplete: 'off' })), h('button', { class: 'btn primary big' }, 'Open Resolutions')));
+  } }, field('Device name', h('input', { name: 'name', required: true, maxlength: 40, value: access.device()?.name ?? `Mackay’s ${access.guessName()}`, autocomplete: 'off' })), error, h('button', { class: 'btn primary big' }, 'Open Resolutions')));
 }
 
 // Whoever has the access token can already read the goals, so it is enough to choose a new passcode. Works offline.

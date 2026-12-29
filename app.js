@@ -7,7 +7,7 @@ import { gate } from './gate.js';
 import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js';
 import { categoryEditor, notice, settingsScreen } from './settings.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
-import { $, date, drag, h, icon, pct } from './ui.js';
+import { $, date, drag, h, icon, options, pct } from './ui.js';
 
 const NAV = { board: 'Board', goals: 'Goals', charts: 'Charts', orbit: 'Orbit', settings: 'Settings' };
 let asked = !app.cfg; // whether a first sync was tried since opening
@@ -22,12 +22,16 @@ function onboarding() {
     h('p', { class: 'muted' }, 'Make your own categories, such as Languages, Fitness or Faith. You can change them at any time.'),
     categoryEditor(),
     h('button', { class: 'btn primary big', disabled: !core.categories(app.data).length, onclick: () => { app.data.onboarded = true; location.hash = '#/'; save(); goalDialog(); } }, 'Continue'),
-    app.cfg && h('p', { class: 'muted' }, 'Already made goals on another device? Sign in there, and they will show up here within a minute.'));
+    app.cfg && h('p', { class: 'muted' }, 'Already made goals on another device? Connect it there, and they will show up here within a minute.'));
 }
 
-const yearPicker = () => h('div', { class: 'year' },
-  h('button', { class: 'icon', 'aria-label': 'Year before', onclick: () => { app.year--; draw(); } }, icon('back', 16)), h('strong', { 'aria-live': 'polite' }, app.year),
-  h('button', { class: 'icon', 'aria-label': 'Year after', onclick: () => { app.year++; draw(); } }, icon('next', 16)));
+function yearPicker() {
+  const used = core.alive(app.data.goals).map((g) => g.year);
+  const first = Math.min(core.FIRST_YEAR, ...used); // An older year is only there if it has goals.
+  const last = Math.max(core.FIRST_YEAR, new Date().getFullYear(), ...used) + 2;
+  const years = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  return h('select', { class: 'year', 'aria-label': 'Year', onchange: (e) => { app.year = Number(e.target.value); e.target.blur(); draw(); } }, options(years.map((y) => [y, String(y)]), app.year));
+}
 
 function filters(cls) {
   const { ix, all, cats, inside } = scope();
