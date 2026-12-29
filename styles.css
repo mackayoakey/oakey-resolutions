@@ -53,6 +53,8 @@ input, select { width: 100%; min-width: 0; min-height: 44px; font: inherit; colo
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
 .cats, .history { list-style: none; padding: 0; margin: 0 0 12px; }
 .cats li, .history li { border-bottom: 1px solid var(--line); min-height: 44px; overflow-wrap: anywhere; }
+.cats .app { padding: 10px 0; }
+.app strong, .app span { display: block; }
 .history { max-height: 200px; overflow: auto; }
 .history li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9rem; }
 .error { color: var(--bad); min-height: 1.4em; margin: 0; }

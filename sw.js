@@ -1,7 +1,7 @@
 // Lets the app open offline. Change CACHE with every release, and list any new file in SHELL.
 const PREFIX = 'resolutions-';
-const CACHE = `${PREFIX}v1`;
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'github.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = `${PREFIX}v2`;
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'sources.js', 'github.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
