@@ -14,6 +14,7 @@ import { toISO } from './core.js';
 export const APPS = {
   fitness: { name: 'Personal Bests', repo: 'personal-bests-tracker' },
   ltm: { name: 'Oakey LTM', repo: 'ltm-data' },
+  lexium: { name: 'Lexium', repo: 'lexium-backups' },
 };
 
 const METERS_PER_MILE = 1609.344;
@@ -202,6 +203,38 @@ export function ltmMetrics(state, history, feed = null) {
       else points = dated(list(p.log).filter(([, v]) => v?.[g.id] != null).map(([d, v]) => [d, v[g.id] * scale]));
       add(`Language: ${p.name}`, `project:${p.id}:${g.id}`, g.name, g.unit === 'percent' ? '%' : g.source === 'hours' ? 'hours' : g.source === 'words' ? 'words' : '', 'level', points, { target: g.target * scale, by: p.end });
     }
+  }
+  return out;
+}
+
+// ---------- Lexium ----------
+
+// stats/lexium.json, saved once a night: for each language, words by day as [date, known, learning, new] where each stands
+// at the end of that day, pages by day as [date, pages, words], and books by day as [date, finished].
+export function lexiumMetrics(stats) {
+  if (stats?.format !== 'lexium-stats-v1' || !Array.isArray(stats.languages)) throw new Error('The Lexium file is not in the form Resolutions expects.');
+  const out = [];
+  const add = (group, id, label, unit, mode, points, more = {}) => out.push({ app: 'lexium', id: `lexium:${id}`, group, label, unit, mode, points, ...more });
+  const langs = stats.languages;
+  const col = (rows, n) => list(rows).map((r) => [r[0], r[n]]);
+  const all = (key, n) => daily(langs.flatMap((l) => col(l[key], n)));
+  // How many words are known over all languages changes by as much as each language does.
+  const steps = daily(langs.flatMap((l) => dated(col(l.words, 1)).map(([d, v], i, a) => [d, v - (a[i - 1]?.[1] ?? 0)])));
+  let known = 0;
+  add('Lexium: all languages', 'known', 'Words known', 'words', 'level', steps.map(([d, v]) => [d, (known += v)]), { title: 'Words known in Lexium' });
+  add('Lexium: all languages', 'read', 'Words read', 'words', 'add', all('read', 2));
+  add('Lexium: all languages', 'pages', 'Pages read', 'pages', 'add', all('read', 1));
+  add('Lexium: all languages', 'books', 'Books finished', 'books', 'add', all('finished', 1));
+  add('Lexium: all languages', 'days', 'Days with any reading', 'days', 'add', all('read', 1).map(([d]) => [d, 1]));
+  for (const l of langs) {
+    const each = (id, label, ...more) => add(`Lexium: ${l.name}`, `${id}:${l.code}`, `${l.name}: ${label}`, ...more, { title: `${l.name} ${label}` });
+    const words = dated(col(l.words, 1));
+    each('known', 'words known', 'words', 'level', words);
+    each('met', 'words known or learning', 'words', 'level', dated(list(l.words).map((r) => [r[0], r[1] + r[2]])));
+    each('new', 'words learned', 'words', 'add', words.map(([d, v], i) => [d, v - (words[i - 1]?.[1] ?? 0)]).filter(([, v]) => v));
+    each('read', 'words read', 'words', 'add', daily(col(l.read, 2)));
+    each('pages', 'pages read', 'pages', 'add', daily(col(l.read, 1)));
+    each('books', 'books finished', 'books', 'add', daily(col(l.finished, 1)));
   }
   return out;
 }

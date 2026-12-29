@@ -1,7 +1,7 @@
 // store.js: the data, saving it, syncing it, and reading the connected apps. No screen code.
 import * as core from './core.js';
 import * as sources from './sources.js';
-import { readData, readOther, writeData } from './github.js';
+import { canRead, readData, readOther, writeData } from './github.js';
 
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
 export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open' };
@@ -105,6 +105,17 @@ const READ = {
     const list = sources.ltmMetrics(state, history, feed);
     const last = list.find((m) => m.id === 'ltm:hours')?.points.at(-1)?.[0];
     return { metrics: list, note: note || (last ? `Hours go up to ${last}.` : '') };
+  },
+  async lexium() {
+    const repo = sources.APPS.lexium.repo;
+    try {
+      const stats = await readOther(app.cfg, repo, 'stats/lexium.json');
+      return { metrics: sources.lexiumMetrics(stats), note: `Lexium saves its numbers once a night, last on ${core.toISO(new Date(stats.exported_at))}.` };
+    } catch (e) {
+      // GitHub says the same thing for a missing file and for a repository this token may not see.
+      if (e.status === 404 && await canRead(app.cfg, repo)) return { metrics: [], note: 'Lexium has not saved any numbers yet.' };
+      throw e;
+    }
   },
 };
 
