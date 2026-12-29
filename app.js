@@ -6,6 +6,7 @@ import * as core from './core.js';
 import { gate } from './gate.js';
 import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js';
 import { categoryEditor, notice, settingsScreen, shortcutsDialog } from './settings.js';
+import { journalScreen } from './month.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, date, drag, h, icon, menuButton, menuIsOpen, pct } from './ui.js';
 import { catchUpDialog, updateDialog } from './update.js';
@@ -15,6 +16,7 @@ let asked = !app.cfg; // whether a first sync was tried since opening
 
 const place = () => {
   const [, name = '', more] = location.hash.split('/');
+  if (name === 'journal') return { tab: 'charts', journal: true };
   return name === 'goal' ? { tab: 'goals', goal: decodeURIComponent(more ?? '') } : { tab: NAV[name] ? name : 'board', more };
 };
 
@@ -46,10 +48,10 @@ function filters(cls) {
 }
 
 function page() {
-  const { tab, goal, more } = place();
+  const { tab, goal, journal, more } = place();
   const title = tab === 'board' ? date(today(), innerWidth < 900 ? { weekday: 'short' } : { weekday: 'long', month: 'long' }) : NAV[tab];
   const settings = tab === 'settings';
-  const filter = !settings && !goal;
+  const filter = !settings && !goal && !journal;
   const board = tab === 'board' && core.hasBoard(app.data, app.year);
   const menu = filter && filters('cats2');
   const side = h('aside', {}, h('strong', { class: 'brand' }, 'Resolutions'),
@@ -58,13 +60,13 @@ function page() {
     h('p', { class: 'muted syncline', 'data-status': true }, app.status));
   const screens = { board: boardScreen, goals: goalsScreen, charts: chartsScreen, orbit: () => orbitScreen(draw), settings: () => settingsScreen(more) };
   return [side, h('main', {},
-    !goal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
+    !goal && !journal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
       tab === 'goals' && h('button', { class: 'btn white addblock', onclick: () => categoryDialog() }, 'New category'),
       h('button', { class: 'btn white newgoal', 'aria-label': 'New goal', title: 'New goal (N)', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal')),
       scope().all.length > 0 && h('button', { class: 'btn primary', 'aria-label': 'Update goals', title: 'Update goals (U)', onclick: () => updateDialog() }, 'Update')]),
     h('div', { 'data-notice': true }),
     filter && filters('chips phone'),
-    goal ? goalScreen(goal) : screens[tab](),
+    goal ? goalScreen(goal) : journal ? journalScreen() : screens[tab](),
     tab === 'goals' && !goal && h('button', { class: 'addmore', onclick: () => categoryDialog() }, 'New category'),
     board && h('div', { class: 'row under' }, h('button', { class: 'btn quiet', onclick: () => blockDialog() }, 'Add a block'), autoButton()))];
 }
@@ -113,7 +115,7 @@ document.addEventListener('pointerup', () => setTimeout(catchUp, 50));
 
 // Shortcuts work when nothing is being typed and no window is open. Settings lists them.
 const go = (hash) => () => { location.hash = hash; };
-const KEYS = { b: go('#/'), g: go('#/goals'), c: go('#/charts'), o: go('#/orbit'), s: go('#/settings'), u: () => scope().all.length && updateDialog(), r: () => scope().all.length && catchUpDialog(), n: () => goalDialog(), i: () => { location.hash = '#/settings/ideas'; setTimeout(() => $('idea')?.focus()); }, y: () => document.querySelector('.year')?.click(), '?': () => shortcutsDialog() };
+const KEYS = { b: go('#/'), g: go('#/goals'), c: go('#/charts'), o: go('#/orbit'), j: go('#/journal'), s: go('#/settings'), u: () => scope().all.length && updateDialog(), r: () => scope().all.length && catchUpDialog(), n: () => goalDialog(), i: () => { location.hash = '#/settings/ideas'; setTimeout(() => $('idea')?.focus()); }, y: () => document.querySelector('.year')?.click(), '?': () => shortcutsDialog() };
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented || $('dialog').open || $('cheer').open || menuIsOpen() || document.body.classList.contains('closed') || e.target.closest?.('input, textarea, select')) return;
   const key = e.key.toLowerCase();

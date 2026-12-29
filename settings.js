@@ -138,7 +138,7 @@ function generalPage() {
       h('button', { class: 'btn', onclick: versionHistory }, 'Version history'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check for updates'))));
 }
 
-const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up, one at a time'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Choose the year'], ['1 to 9', 'Show one category'], ['0', 'Show all of them'], ['Arrows', 'Move the tile, goal or category whose dots are selected'], ['Esc', 'Close a window or menu'], ['?', 'Show this list']];
+const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['J', 'Journal'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up, one at a time'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Choose the year'], ['1 to 9', 'Show one category'], ['0', 'Show all of them'], ['Arrows', 'Move the tile, goal or category whose dots are selected'], ['Esc', 'Close a window or menu'], ['?', 'Show this list']];
 const shortcuts = () => h('dl', { class: 'keys' }, SHORTCUTS.map(([key, what]) => h('div', {}, h('dt', {}, h('kbd', {}, key)), h('dd', {}, what))));
 export const shortcutsDialog = () => showDialog('Keyboard shortcuts', null, shortcuts());
 

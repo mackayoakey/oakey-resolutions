@@ -151,12 +151,12 @@ test('goals to keep in mind have no progress and change no average', () => {
 test('a list counts finished items against its target, and an item can stand for another goal', () => {
   const item = (id, more) => goal({ id, parentId: 'g', kind: 'done', target: null, start: null, ...more });
   const d = make([goal({ kind: 'list', target: 12, unit: 'books' }), item('a'), item('b', { follows: 'nt' }), goal({ id: 'nt', target: 260 })], [entry({ id: 'x', goalId: 'a', value: 1, date: '2027-03-01' }), entry({ id: 'y', goalId: 'nt', value: 259 })]);
-  assert.equal(c.rollup(c.index(d), d.goals[0]).now, 1);
+  assert.equal(c.rollup(c.index(d), d.goals[0]).now, 1.9);
   d.entries.push(entry({ id: 'z', goalId: 'nt', value: 1, date: '2027-05-01' }));
   const ix = c.index(d);
   assert.equal(c.rollup(ix, d.goals[0]).now, 2);
   assert.equal(c.progressAt(ix, d.goals[0]), 2 / 12);
-  assert.equal(c.rollup(ix, d.goals[0], '2027-04-01').now, 1);
+  assert.equal(c.rollup(ix, d.goals[0], '2027-04-01').now, 1.9);
   assert.deepEqual(c.standing(ix, d.goals[0], '2027-07-02').gap, { by: 4, unit: 'books' });
   // The other goal being deleted leaves an item to check off.
   d.goals[3].deleted = true;
@@ -170,4 +170,47 @@ test('a few whole things are not behind until a whole one is due', () => {
   assert.deepEqual([at('2027-04-05').state, at('2027-04-05').gap.by], ['behind', 1]);
   const hours = goal({ target: 10, unit: 'hours' });
   assert.equal(c.standing(c.index(make([hours])), hours, '2027-02-01').state, 'behind');
+});
+
+test('a book with pages counts for as much of the list as was read, and never falls behind by itself', () => {
+  const d = make([goal({ kind: 'list', target: 12, unit: 'books' }), goal({ id: 'a', parentId: 'g', kind: 'level', start: 0, target: 300, unit: 'pages' }), goal({ id: 'b', parentId: 'g', kind: 'done', start: null, target: null })],
+    [entry({ goalId: 'a', value: 60, date: '2027-01-20' }), entry({ goalId: 'a', value: 150, date: '2027-02-10' }), entry({ goalId: 'b', value: 1, date: '2027-02-12' })]);
+  const ix = c.index(d);
+  assert.equal(c.rollup(ix, d.goals[0]).now, 1.5);
+  assert.deepEqual(c.byMonth(ix, d.goals[0], 2027, '2027-03-05').slice(0, 4), [0.2, 1.3, 0, null]);
+  assert.equal(c.standing(ix, d.goals[1], '2027-11-01').state, 'open');
+  assert.equal(c.standing(ix, d.goals[0], '2027-11-01').state, 'behind');
+});
+test('bigger goals count for more, and goals without a size as before', () => {
+  const list = [goal({ id: 'a' }), goal({ id: 'b', size: 'xl' }), goal({ id: 'c', size: 's' })];
+  const d = make(list, [entry({ goalId: 'b', value: 100 })]);
+  assert.equal(c.summary(d, 2027).progress, 3 / 4.5);
+  assert.equal(c.mean([], () => 1), 0);
+});
+test('what a week asks for is an even share of what was left on Monday', () => {
+  const need = (g, entries, day) => { const d = make([goal(g)], entries); return c.weekNeed(c.index(d), d.goals[0], day); };
+  const year = { target: 260, unit: 'chapters' };
+  // Monday 28 June 2027: 187 days left are 26.7 weeks.
+  assert.deepEqual(need(year, [entry({ value: 100, date: '2027-06-01' })], '2027-06-30'), { by: 6, unit: 'chapters' });
+  assert.deepEqual(need(year, [entry({ value: 100, date: '2027-06-01' }), entry({ value: 4, date: '2027-06-29' })], '2027-06-30'), { by: 2, unit: 'chapters' });
+  assert.deepEqual(need(year, [entry({ value: 100, date: '2027-06-01' }), entry({ value: 7, date: '2027-06-28' })], '2027-06-30'), { done: true });
+  assert.deepEqual(need({ target: 12, unit: 'books' }, [entry({ value: 6 })], '2027-06-30'), { next: '2027-08-01' });
+  assert.equal(need({ target: 12, unit: 'books' }, [], '2027-06-30'), null);
+  assert.equal(need(year, [], '2026-12-29'), null);
+  assert.equal(need({ kind: 'level', target: 170, start: 185 }, [], '2027-06-30'), null);
+  assert.equal(need(year, [entry({ value: 260 })], '2027-06-30'), null);
+});
+test('a recap says what was finished, what moved and what slipped in that month only', () => {
+  const d = make([goal({ id: 'fin', target: 10 }), goal({ id: 'mov', target: 100 }), goal({ id: 'slip', target: 100 }), goal({ id: 'mind', kind: 'mind', target: null })],
+    [entry({ goalId: 'fin', value: 10, date: '2027-02-28' }), entry({ goalId: 'mov', value: 40, date: '2027-02-03' }), entry({ goalId: 'slip', value: 9, date: '2027-01-30' }), entry({ goalId: 'mov', value: 5, date: '2027-03-01' }), entry({ goalId: 'mind', value: 3, date: '2027-02-05', note: 'Better' })]);
+  const r = c.recap(c.index(d), d.goals, '2027-02', '2027-03-10');
+  assert.equal(r.end, '2027-02-28');
+  assert.deepEqual([r.updates, r.days], [3, 3]);
+  assert.deepEqual([r.finished, r.moved, r.slipped].map((l) => l.map((x) => x.g.id)), [['fin'], ['mov'], ['slip']]);
+  assert.equal(r.moved[0].to, 0.4);
+  assert.deepEqual(c.journal(c.index(d), d.goals).map((x) => x.entry.note), ['Better']);
+  assert.deepEqual([c.monthBefore('2027-01'), c.monthEnd('2027-12'), c.monthEnd('2028-02')], ['2026-12', '2027-12-31', '2028-02-29']);
+  assert.deepEqual([c.monthOf(2027, '2026-12-29'), c.monthOf(2027, '2027-05-02'), c.monthOf(2027, '2028-01-01')], ['2027-01', '2027-05', null]);
+  d.settings.push({ id: 'focus:2027-02', goals: ['mov'] });
+  assert.deepEqual([c.focusOf(d, '2027-02'), c.focusOf(d, '2027-03')], [['mov'], null]);
 });

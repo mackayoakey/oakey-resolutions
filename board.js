@@ -3,12 +3,13 @@ import * as core from './core.js';
 import * as charts from './charts.js';
 import { app, appOf, categoryName, categoryOptions, on, put, save, scope, today } from './store.js';
 import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, num, options, pct, removeButton, sortable, toast, withUnit, MONTHS } from './ui.js';
+import { focusTile, hasFocus, monthsCard } from './month.js';
 import { GROUPS, catchUpDialog, groupOf, updateDialog, waiting } from './update.js';
 import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, lastNote, logButton, paceText, scaleOf, whereText } from './goals.js';
 
 const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
-const GENERAL = { year: 'The year so far', standing: 'Where your goals stand', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
-const GENERAL_SIZE = { year: 'large', standing: 'wide', week: 'wide', categories: 'full', heat: 'wide', months: 'wide', catchup: 'wide', mind: 'wide', goals: 'full', recent: 'tall', orbit: 'large' };
+const GENERAL = { focus: 'Focus for the month', year: 'The year so far', standing: 'Where your goals stand', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
+const GENERAL_SIZE = { focus: 'full', year: 'large', standing: 'wide', week: 'wide', categories: 'full', heat: 'wide', months: 'wide', catchup: 'wide', mind: 'wide', goals: 'full', recent: 'tall', orbit: 'large' };
 const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Sub-goals', recent: 'Updates' };
 const CATEGORY_CHARTS = { goals: 'Its goals', line: 'Line', heat: 'Heatmap', number: 'Number' };
 
@@ -43,6 +44,7 @@ export function tile(b, view = scope()) {
   const kind = kindOf(b.of);
   if (kind === 'goal') return goalTile(ix, ix.byId.get(idOf(b.of)), b);
   if (kind === 'category') return categoryTile(view, idOf(b.of), b);
+  if (b.of === 'focus') return focusTile(view);
   const title = app.category && b.of !== 'orbit' ? `${GENERAL[b.of]}: ${categoryName(app.category)}` : GENERAL[b.of];
   return { title, body: { year, standing, week, months, catchup, heat, mind, goals: table, categories, recent, orbit: orbitTile }[b.of]?.(view, goals, ix, b) ?? [] };
 }
@@ -50,8 +52,8 @@ export function tile(b, view = scope()) {
 // How the year is going, in one line.
 export function headline(ix, list) {
   const goals = core.measured(ix, list);
-  const p = average(goals.map((g) => core.progressAt(ix, g)));
-  const e = average(goals.map((g) => core.dueAt(ix, g, today())));
+  const p = core.mean(goals, (g) => core.progressAt(ix, g));
+  const e = core.mean(goals, (g) => core.dueAt(ix, g, today()));
   const first = `${app.year}-01-01`;
   const points = Math.round((p - e) * 100);
   const words = today() < first ? `${app.year} starts in ${core.daysBetween(today(), first)} ${core.daysBetween(today(), first) === 1 ? 'day' : 'days'}`
@@ -59,7 +61,6 @@ export function headline(ix, list) {
     : points < -2 ? `${-points} points to catch up by ${date(`${app.year}-12-31`)}` : `Right on pace on ${date(today())}`;
   return { p, words };
 }
-const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
 
 function year(view, goals, ix) {
   const { p, words } = headline(ix, goals);
@@ -137,7 +138,7 @@ function parts({ ix, cats, inside, every }) {
 const summed = (ix, list) => {
   const goals = core.measured(ix, list);
   const late = goals.filter((g) => isBehind(ix, g)).length;
-  return { p: average(goals.map((g) => core.progressAt(ix, g))), e: average(goals.map((g) => core.dueAt(ix, g, today()))), late, words: late ? `${late} of ${goals.length} to catch up` : today() < `${app.year}-01-01` ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : `${goals.length === 1 ? 'Its goal is' : `All ${goals.length} are`} on pace` };
+  return { p: core.mean(goals, (g) => core.progressAt(ix, g)), e: core.mean(goals, (g) => core.dueAt(ix, g, today())), late, words: late ? `${late} of ${goals.length} to catch up` : today() < `${app.year}-01-01` ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : `${goals.length === 1 ? 'Its goal is' : `All ${goals.length} are`} on pace` };
 };
 const choose = (id, where) => { app.category = id; if (location.hash === where) on.change(); else location.hash = where; };
 
@@ -230,6 +231,7 @@ export function boardScreen() {
   const inside = new Set(view.every);
   // With a category chosen, the board is about its goals alone.
   const list = core.blocks(app.data, app.year).filter((b) => (b.of !== 'categories' || parts(view).groups.length > (app.category ? 0 : 1))
+    && (b.of !== 'focus' || (!app.category && hasFocus(view)))
     && (!app.category || kindOf(b.of) !== 'category' || idOf(b.of) === app.category) && (kindOf(b.of) !== 'goal' || inside.has(view.ix.byId.get(idOf(b.of)))));
   const root = h('div', { class: 'board' }, fit(view.ix, list).map((b, i) => {
     const t = tile(b, view);
@@ -325,9 +327,10 @@ export function chartsScreen() {
   const groups = [...cats.filter((c) => !c.parentId).map((c) => [c.name, inside(c.id)]), ['No category', inside('none')]].map(([name, list]) => [name, core.measured(ix, list)]).filter(([, list]) => list.length);
   const { p, words } = headline(ix, goals);
   return [h('div', { class: 'grid2' },
+    monthsCard(),
     h('section', { class: 'card wide' }, h('h2', {}, 'The year so far'), h('div', { class: 'headline' }, h('strong', {}, pct(p)), h('span', {}, words)), charts.line(ix, goals, app.year)),
     h('section', { class: 'card wide' }, h('h2', {}, 'Daily heatmap'), charts.heatmap(ix, goals, app.year, dayDialog)),
-    !app.category && h('section', { class: 'card wide' }, h('h2', {}, 'Categories'), h('div', { class: 'minis' }, groups.map(([name, list]) => h('div', {}, h('p', { class: 'between' }, h('strong', {}, name), h('span', {}, pct(average(list.map((g) => core.progressAt(ix, g)))))), charts.line(ix, list, app.year, { small: true }))))),
+    !app.category && h('section', { class: 'card wide' }, h('h2', {}, 'Categories'), h('div', { class: 'minis' }, groups.map(([name, list]) => h('div', {}, h('p', { class: 'between' }, h('strong', {}, name), h('span', {}, pct(core.mean(list, (g) => core.progressAt(ix, g))))), charts.line(ix, list, app.year, { small: true }))))),
     h('section', { class: 'card wide' }, h('h2', {}, 'Goals'), h('div', { class: 'minis' }, goals.map((g) => h('a', { href: `#/goal/${g.id}` }, h('p', { class: 'between' }, h('strong', {}, g.title), h('span', {}, pct(core.progressAt(ix, g)))), ['total', 'limit'].includes(g.kind) || core.rollup(ix, g) ? charts.months(ix, g, app.year) : charts.line(ix, [g], app.year, { small: true }))))),
     h('section', { class: 'card wide' }, h('h2', {}, 'Where things stood at the end of each month'), monthTable(view))),
   ];
@@ -337,7 +340,7 @@ export function chartsScreen() {
 const unfoldedRows = new Set();
 function monthTable({ ix, cats, inside, every }) {
   const ends = MONTHS.map((_, i) => `${app.year}-${String(i + 1).padStart(2, '0')}`).map((m) => (m <= today().slice(0, 7) ? `${m}-31` : null));
-  const cells = (goals) => ends.map((d) => h('td', {}, d ? pct(average(goals.map((g) => core.progressAt(ix, g, d)))) : ''));
+  const cells = (goals) => ends.map((d) => h('td', {}, d ? pct(core.mean(goals, (g) => core.progressAt(ix, g, d))) : ''));
   const body = h('tbody');
   const group = (id, name, list, depth) => {
     const goals = core.measured(ix, list);
