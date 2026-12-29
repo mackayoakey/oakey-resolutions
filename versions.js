@@ -1,5 +1,6 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 export const VERSIONS = [
+  { version: '1.0.1', date: '2026-12-29', changes: ['New Toggl time counts after about an hour, without opening Oakey LTM first'] },
   { version: '1.0.0', date: '2026-12-29', changes: [
     'A new design, in light and dark, with a board of tiles you can move, resize, add and remove',
     'Daily heatmap, gauges, rulers, month bars and more, plus Charts and Orbit screens',

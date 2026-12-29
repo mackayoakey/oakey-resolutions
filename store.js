@@ -84,7 +84,14 @@ const READ = {
     return { metrics: sources.fitnessMetrics(pb, runs), note };
   },
   async ltm() {
-    const state = await readOther(app.cfg, sources.APPS.ltm.repo, 'ltm/state.json');
+    const [state, feed] = await Promise.all([
+      readOther(app.cfg, sources.APPS.ltm.repo, 'ltm/state.json'),
+      // No file means the hourly Toggl job was never set up. Any other failure would make hours look lower than they are.
+      readOther(app.cfg, sources.APPS.ltm.repo, 'ltm/toggl.json').catch((e) => {
+        if (e.status !== 404) throw e;
+        return null;
+      }),
+    ]);
     let history = null;
     let note = '';
     try {
@@ -94,7 +101,7 @@ const READ = {
     } catch {
       note = 'Language hours could not be read. Words and projects are fine.';
     }
-    const list = sources.ltmMetrics(state, history);
+    const list = sources.ltmMetrics(state, history, feed);
     const last = list.find((m) => m.id === 'ltm:hours')?.points.at(-1)?.[0];
     return { metrics: list, note: note || (last ? `Hours go up to ${last}.` : '') };
   },
