@@ -1,10 +1,10 @@
 // app.js: puts the screens together. The goal logic is in core.js, and saving and syncing in store.js.
 import * as access from './access.js';
-import { boardScreen, blockDialog, chartsScreen, headline, orbitScreen } from './board.js';
+import { autoButton, boardScreen, blockDialog, chartsScreen, headline, orbitScreen } from './board.js';
 import { celebrate } from './celebrate.js';
 import * as core from './core.js';
 import { gate } from './gate.js';
-import { goalDialog, goalScreen, goalsScreen } from './goals.js';
+import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js';
 import { categoryEditor, notice, settingsScreen } from './settings.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, date, drag, h, icon, pct } from './ui.js';
@@ -31,9 +31,12 @@ const yearPicker = () => h('div', { class: 'year' },
 
 function filters(cls) {
   const { ix, all, cats, inside } = scope();
-  const list = [[null, 'All', all], ...cats.map((c) => [c.id, c.name, inside(c.id)]), ['none', 'No category', inside('none')]].filter(([id, , goals]) => id === null || goals.length);
+  // Subcategories show under the category that is chosen.
+  const main = cats.find((c) => c.id === app.category)?.parentId ?? app.category;
+  const shown = cats.filter((c) => !c.parentId || c.parentId === main);
+  const list = [[null, 'All', all], ...shown.map((c) => [c.id, c.name, inside(c.id), c.parentId]), ['none', 'No category', inside('none')]].filter(([id, , goals]) => id === null || goals.length);
   if (list.length < 3) return null;
-  return h('div', { class: cls, role: 'group', 'aria-label': 'Categories' }, list.map(([id, name, goals]) => h('button', { 'aria-pressed': String(app.category === id), onclick: () => { app.category = id; draw(); } }, h('span', {}, name), h('small', {}, pct(headline(ix, goals).p)))));
+  return h('div', { class: cls, role: 'group', 'aria-label': 'Categories' }, list.map(([id, name, goals, sub]) => h('button', { class: sub ? 'sub' : null, 'aria-pressed': String(app.category === id), onclick: () => { app.category = id; draw(); } }, h('span', {}, name), h('small', {}, pct(headline(ix, goals).p)))));
 }
 
 function page() {
@@ -41,6 +44,7 @@ function page() {
   const title = tab === 'board' ? date(today(), innerWidth < 900 ? { weekday: 'short' } : { weekday: 'long', month: 'long' }) : NAV[tab];
   const settings = tab === 'settings';
   const filter = !settings && !goal;
+  const board = tab === 'board' && core.hasBoard(app.data, app.year);
   const menu = filter && filters('cats2');
   const side = h('aside', {}, h('strong', { class: 'brand' }, 'Resolutions'),
     h('nav', { id: 'tabs', 'aria-label': 'Main' }, Object.entries(NAV).map(([id, name]) => h('a', { href: `#/${id === 'board' ? '' : id}`, 'aria-current': id === tab ? 'page' : null }, icon(id), h('span', {}, name)))),
@@ -49,12 +53,14 @@ function page() {
   const screens = { board: boardScreen, goals: goalsScreen, charts: chartsScreen, orbit: () => orbitScreen(draw), settings: () => settingsScreen(more) };
   return [side, h('main', {},
     !goal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
-      tab === 'board' && h('button', { class: 'btn white addblock', onclick: () => blockDialog() }, 'Add a block'),
+      tab === 'goals' && h('button', { class: 'btn white addblock', onclick: () => categoryDialog() }, 'New category'),
+      board && h('button', { class: 'btn white addblock', onclick: () => blockDialog() }, 'Add a block'),
       h('button', { class: 'btn primary newgoal', 'aria-label': 'New goal', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal'))]),
     h('div', { 'data-notice': true }),
     filter && filters('chips phone'),
     goal ? goalScreen(goal) : screens[tab](),
-    tab === 'board' && h('button', { class: 'addmore', onclick: () => blockDialog() }, 'Add a block'))];
+    tab === 'goals' && !goal && h('button', { class: 'addmore', onclick: () => categoryDialog() }, 'New category'),
+    board && h('button', { class: 'addmore', onclick: () => blockDialog() }, 'Add a block'), board && autoButton())];
 }
 
 function draw() {

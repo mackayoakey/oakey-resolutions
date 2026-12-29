@@ -38,7 +38,7 @@ export function line(ix, goals, year, { small } = {}) {
 export function months(ix, goal, year) {
   const list = core.byMonth(ix, goal, year, today());
   const all = core.rollup(ix, goal);
-  const target = all ?? (goal.kind === 'total' ? goal : null);
+  const target = all ?? (goal.kind === 'total' || goal.kind === 'limit' ? { start: 0, ...goal } : null);
   // What each month needs for an even pace. A level has no monthly amount.
   const need = target && goal.kind !== 'level' ? (target.target - target.start) / 12 : 0;
   const lows = goal.kind === 'level' ? Math.min(...list.filter((v) => v != null), goal.target) * 0.98 : 0;
@@ -92,8 +92,10 @@ export function heatmap(ix, goals, year, onday) {
 // Every goal as a ring on one dial, with today as the dotted line.
 export const HUES = ['#e0b95c', '#7fb0e6', '#e58d73', '#d794bd', '#7fc49c', '#b3a4e8', '#d3cf73', '#77c7c9'];
 export function orbit(ix, goals, chosen, onpick) {
-  const cats = core.categories(app.data).map((c) => c.id);
-  const hue = (g) => (cats.includes(g.categoryId) ? HUES[cats.indexOf(g.categoryId) % HUES.length] : '#c9c9c0');
+  const all = core.categories(app.data);
+  const cats = all.filter((c) => !c.parentId).map((c) => c.id);
+  const main = new Map(all.map((c) => [c.id, c.parentId ?? c.id]));
+  const hue = (g) => (main.has(g.categoryId) ? HUES[cats.indexOf(main.get(g.categoryId)) % HUES.length] : '#c9c9c0');
   const gap = Math.min(27, 215 / Math.max(1, goals.length - 1));
   const at = (r, turn) => [360 + r * Math.cos((turn - 0.25) * 2 * Math.PI), 360 + r * Math.sin((turn - 0.25) * 2 * Math.PI)];
   const now = core.expected({ year: goals[0]?.year ?? app.year }, today());

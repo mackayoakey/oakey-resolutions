@@ -4,6 +4,7 @@ import * as sources from './sources.js';
 import * as access from './access.js';
 import * as account from './account.js';
 import { checkRepo } from './github.js';
+import { categoryDialog } from './goals.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
 import { VERSION, VERSIONS } from './versions.js';
 import { $, choice, closeDialog, date, field, formDialog, grip, h, icon, moment, num, removeButton, showDialog, sortable, toast } from './ui.js';
@@ -114,14 +115,8 @@ function copyDialog() {
 
 export function categoryEditor() {
   const input = h('input', { id: 'newcat', maxlength: 40, placeholder: 'New category', 'aria-label': 'New category' });
-  const list = h('ul', { class: 'cats' }, core.categories(app.data).map((c) => h('li', { 'data-id': c.id }, grip(`Move ${c.name}. Drag it, or use the arrow keys.`), h('span', {}, c.name),
-    h('button', { type: 'button', class: 'btn quiet', 'aria-label': `Edit ${c.name}`, onclick: () => formDialog('Edit category', null, field('Name', h('input', { name: 'name', required: true, maxlength: 40, value: c.name })), {
-      extra: removeButton('Delete', 'Delete it? Goals are kept', () => { put('categories', { ...c, deleted: true }); closeDialog(); save(); toast(`Deleted: ${c.name}`, () => { put('categories', { ...c, deleted: false }); save(); }); }),
-      onsave: (f) => {
-        if (!f.get('name').trim()) return 'Enter a name.';
-        put('categories', { ...c, name: f.get('name').trim() });
-        save();
-      } }) }, 'Edit'))));
+  const list = h('ul', { class: 'cats' }, core.categories(app.data).map((c) => h('li', { 'data-id': c.id, class: c.parentId ? 'sub' : null }, grip(`Move ${c.name}. Drag it, or use the arrow keys.`), h('span', {}, c.name),
+    h('button', { type: 'button', class: 'btn quiet', 'aria-label': `Edit ${c.name}`, onclick: () => categoryDialog(c) }, 'Edit'))));
   sortable([list], { handle: '.grip', ondrop: (_, ids) => { ids.forEach((id, order) => put('categories', { ...app.data.categories.find((c) => c.id === id), order })); save(); } });
   return [list, h('form', { class: 'row addcat', onsubmit: (e) => {
     e.preventDefault();

@@ -2,11 +2,16 @@
 
 export const DATA_VERSION = 1;
 
-export const KINDS = {
-  total: { label: 'Add up to a number', hint: 'Each update adds to the total, like chapters read or miles run.' },
-  level: { label: 'Reach a level', hint: 'Each update is where you are now, like body weight or words known.' },
-  done: { label: 'Just get it done', hint: 'One thing to finish.' },
+// What the goal window offers. A goal is saved as one of four kinds: total, level, limit or done. "regular" is a total whose
+// target comes from a rate: goal.rate = { count: 3, per: 'week' }. A limit can have a rate too.
+export const TYPES = {
+  total: { label: 'Reach a total', hint: 'Like 24 books or 500 miles. Each update adds to it.' },
+  regular: { label: 'Do it regularly', hint: 'Like 3 times a week, or 20 minutes a day.' },
+  level: { label: 'Get to a level', hint: 'Like a weight, a score or a time. Each update is where you are now.' },
+  limit: { label: 'Stay under a limit', hint: 'Like eating out for $200 a month at most. Each update uses some of it.' },
+  done: { label: 'Finish it', hint: 'Something to complete, all at once or in steps.' },
 };
+export const typeOf = (goal) => (goal.kind === 'total' && goal.rate ? 'regular' : goal.kind);
 
 // Every list is joined item by item when two devices sync. Older files may lack the later ones.
 //   blocks: the tiles on the board that were added or changed   ideas: notes for improving this app
@@ -30,7 +35,16 @@ const clamp = (n) => Math.min(1, Math.max(0, n));
 export const alive = (list) => list.filter((x) => !x.deleted);
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt;
 
-export const categories = (data) => alive(data.categories).sort(byOrder);
+// Categories in the order they are shown, each followed by its subcategories. There is one level of subcategories: one whose
+// parent is gone, or is a subcategory itself, stands on its own.
+export function categories(data) {
+  const all = alive(data.categories).sort(byOrder);
+  const tops = new Set(all.filter((c) => !c.parentId || !all.some((p) => p.id === c.parentId)).map((c) => c.id));
+  const top = (c) => tops.has(c.id) || !tops.has(c.parentId);
+  return all.filter(top).flatMap((c) => [{ ...c, parentId: null }, ...all.filter((s) => !top(s) && s.parentId === c.id)]);
+}
+// The category itself, and the ones inside it.
+export const categoryFamily = (data, id) => categories(data).filter((c) => c.id === id || c.parentId === id).map((c) => c.id);
 export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year).sort(byOrder);
 export const childrenOf = (data, goalId) => alive(data.goals).filter((g) => g.parentId === goalId).sort(byOrder);
 // A goal linked to another app (goal.source) counts only the entries copied from it, and other goals only their own.
@@ -44,7 +58,8 @@ export function entriesOf(data, goalId) {
 
 // ---------- progress ----------
 // An index is built once for each drawing of the screen, so that a chart can ask about many days quickly.
-export function index(data) {
+// today is only needed for limits, which are kept a day at a time.
+export function index(data, today = toISO(new Date())) {
   const goals = alive(data.goals).sort(byOrder);
   const byId = new Map(goals.map((g) => [g.id, g]));
   const kids = new Map();
@@ -57,13 +72,13 @@ export function index(data) {
     entries.get(g.id).push(e);
   }
   for (const list of entries.values()) list.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
-  return { goals, byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [] };
+  return { today, goals, byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [] };
 }
 
 // Where a goal stood at the end of a day, in its own unit. Without a day, where it stands with everything logged.
 export function valueAt(ix, goal, day = '9999') {
   const list = ix.entries(goal.id);
-  if (goal.kind === 'total') {
+  if (goal.kind === 'total' || goal.kind === 'limit') {
     let sum = goal.start ?? 0;
     for (const e of list) if (e.date <= day) sum += e.value;
     return sum;
@@ -96,6 +111,13 @@ export function progressAt(ix, goal, day) {
   }
   const now = valueAt(ix, goal, day);
   if (goal.kind === 'done') return now ? 1 : 0;
+  // A limit is kept a day at a time: as far along as the calendar while within an even share of it, and less when over.
+  // So it is finished only once its last day has passed without going over.
+  if (goal.kind === 'limit') {
+    const passed = expected(goal, day && day < ix.today ? day : ix.today);
+    const share = goal.target * passed;
+    return now <= share ? passed : passed * (goal.target ? share / now : 1 / (1 + now));
+  }
   const start = goal.start ?? 0;
   // The same sum works for goals that go down, such as weight: both parts are negative.
   if (goal.target === start) return now === goal.target ? 1 : 0;
@@ -129,12 +151,29 @@ export const currentValue = (data, goal) => valueAt(index(data), goal);
 export const progress = (data, goal) => progressAt(index(data), goal);
 export const pace = (data, goal, today) => standing(index(data), goal, today).state;
 
+// ---------- goals with a rate, such as 3 times a week ----------
+
+const DAYS = { day: 1, week: 7, month: 365 / 12 };
+export const rateTarget = ({ count, per }, from, to) => Math.max(1, Math.round((count * (dayNumber(to) - dayNumber(from) + 1)) / DAYS[per]));
+// What was logged so far in this day, week (from Monday) or month.
+export function thisPeriod(ix, goal, day) {
+  const from = goal.rate.per === 'day' ? day : goal.rate.per === 'month' ? `${day.slice(0, 7)}-01` : addDays(day, -((weekday(day) + 6) % 7));
+  return ix.entries(goal.id).filter((e) => e.date >= from && e.date <= day).reduce((n, e) => n + e.value, 0);
+}
+
 // How a goal is doing: its state, and how far it is from an even pace in its own unit (points when it has none).
 export function standing(ix, goal, today) {
   const p = progressAt(ix, goal);
   const e = dueAt(ix, goal, today);
   const kids = ix.kids(goal.id).length > 0;
   const passed = expected(goal, today);
+  if (goal.kind === 'limit' && !kids) {
+    const now = valueAt(ix, goal);
+    const over = now > goal.target;
+    const left = (over ? goal.target : goal.target * passed) - now;
+    const state = over ? 'behind' : passed >= 1 ? 'done' : passed === 0 ? 'upcoming' : left < -0.02 * goal.target ? 'behind' : 'on-track';
+    return { p, e, state, gap: { by: Math.abs(left), unit: goal.unit ?? '' }, ahead: left > 0, ended: passed >= 1, over };
+  }
   const all = kids ? rollup(ix, goal) : goal;
   // For a goal made of steps, less than one whole step either way is still an even pace.
   const steps = kids && ix.kids(goal.id).every((k) => isStep(ix, k)) ? ix.kids(goal.id).length : 0;
@@ -202,24 +241,58 @@ export function byMonth(ix, goal, year, today) {
 }
 
 // ---------- the board ----------
-// Goals with parts have the tallest tiles, so they come first and the rest pack beside them.
-// The standard tiles and one for each goal show up without being saved. A saved block with the same id replaces it, and a
-// deleted one hides it, so two devices never make doubles.
-export function blocks(data, year) {
-  const saved = new Map((data.blocks ?? []).map((b) => [b.id, b]));
-  const top = goalsOf(data, year).filter((g) => !g.parentId);
+// The board arranges itself: the standard tiles below are worked out each time, never saved. A saved block with the same id
+// replaces one, and a deleted one hides it, so two devices never make doubles. Once the person has moved a tile, the
+// order they made is kept, and only new goals are added to it.
+export const BOARD_AT = 4; // The board appears once a year has this many goals.
+export const GOAL_TILES = 8; // At most this many goals get a tile of their own. Every goal is in the "All goals" table.
+
+const savedBlocks = (data) => new Map((data.blocks ?? []).filter((b) => !b.auto).map((b) => [b.id, b]));
+export const isArranged = (data) => [...savedBlocks(data).values()].some((b) => !b.deleted && b.order != null && b.id === `block:${b.of}`);
+export const hasBoard = (data, year) => isArranged(data) || goalsOf(data, year).filter((g) => !g.parentId).length >= BOARD_AT;
+
+// The goals that get a tile: open ones before finished ones, taking turns between categories so that none is left out.
+function pick(ix, goals, room) {
+  const groups = new Map();
+  for (const g of goals) groups.set(g.categoryId, [...(groups.get(g.categoryId) ?? []), g]);
+  const turn = new Map([...groups.values()].flatMap((list) => list.map((g, i) => [g, i])));
+  const done = (g) => (progressAt(ix, g) >= 1 ? 1 : 0);
+  const chosen = new Set([...goals].sort((a, b) => done(a) - done(b) || turn.get(a) - turn.get(b)).slice(0, Math.max(0, room)));
+  return goals.filter((g) => chosen.has(g));
+}
+
+// only limits the board to some goals, for when a category is chosen.
+export function blocks(data, year, only = () => true) {
+  const ix = index(data);
+  const saved = savedBlocks(data);
+  const arranged = isArranged(data);
+  const place = new Map(categories(data).map((c, i) => [c.id, i]));
+  const rank = (g) => place.get(g.categoryId) ?? place.size;
+  const top = goalsOf(data, year).filter((g) => !g.parentId && only(g)).sort((a, b) => rank(a) - rank(b));
+  const own = (g) => saved.get(`block:goal:${g.id}`);
+  const kept = top.filter((g) => own(g) && !own(g).deleted);
+  const free = top.filter((g) => !own(g));
+  const added = pick(ix, free, GOAL_TILES - kept.length);
+  // On an arranged board, a new goal goes after the last goal that has a place.
+  const orders = kept.map((g) => own(g).order).filter((o) => o != null);
+  const end = !arranged ? 100000 : orders.length ? Math.max(...orders) : (saved.get('block:goals')?.order ?? 900000) - 1;
+  // Goals with parts have the tallest tiles, so they come first and the rest pack beside them.
+  const goals = top.filter((g) => kept.includes(g) || added.includes(g)).sort((a, b) => (ix.kids(a.id).length ? 0 : 1) - (ix.kids(b.id).length ? 0 : 1) || rank(a) - rank(b));
+  const main = new Map(categories(data).map((c) => [c.id, c.parentId ?? c.id]));
+  const many = !arranged && top.length > GOAL_TILES && new Set(top.map((g) => main.get(g.categoryId))).size > 1;
   const standard = [
     { of: 'year', size: 'large', order: -100 },
     { of: 'catchup', size: 'wide', order: -90 },
     { of: 'heat', size: 'wide', order: -80 },
-    ...top.map((g, i) => ({ of: `goal:${g.id}`, chart: 'auto', order: 100000 + i + (data.goals.some((k) => k.parentId === g.id && !k.deleted) ? 0 : 1000) })),
+    ...(many ? [{ of: 'categories', size: 'tall', order: -70 }] : []),
+    ...goals.map((g, i) => ({ of: `goal:${g.id}`, chart: 'auto', order: end + (i + 1) / 1000 })),
     { of: 'goals', size: 'full', order: 900000 },
   ].map((b) => ({ id: `block:${b.of}`, ...b }));
   const ids = new Set(standard.map((b) => b.id));
   const here = new Set(top.map((g) => `goal:${g.id}`));
-  const cats = new Set(categories(data).map((c) => `category:${c.id}`));
-  const shown = (b) => !b.deleted && (b.of.startsWith('goal:') ? here.has(b.of) : !b.of.startsWith('category:') || cats.has(b.of));
-  return [...standard.map((b) => ({ ...b, ...saved.get(b.id) })), ...[...saved.values()].filter((b) => !ids.has(b.id))]
+  const shown = (b) => !b.deleted && (b.of.startsWith('goal:') ? here.has(b.of) : !b.of.startsWith('category:') || place.has(b.of.slice(9)));
+  const over = (b) => { const mine = saved.get(b.id); return { ...b, ...mine, order: mine?.order ?? b.order }; };
+  return [...standard.map(over), ...[...saved.values()].filter((b) => !ids.has(b.id)).map((b) => ({ ...b, order: b.order ?? 0 }))]
     .filter(shown).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
@@ -278,6 +351,39 @@ export function ideasText(groups, { version, date }) {
   return `${lines.join('\n')}\n`;
 }
 
+// Works out what kind of goal a name describes, so that "Read 24 books" fills in the rest. Everything it finds can be
+// changed, and null means the person has to say. { type, target, unit, per, parts }
+const KNOWN = [
+  [/\bnew testament\b/i, 260, "Gospels 89\nActs 28\nPaul's letters 87\nHebrews to Revelation 56"],
+  [/\bold testament\b/i, 929],
+  [/\bbook of mormon\b/i, 239],
+  [/\bbible\b/i, 1189],
+];
+const SMALL = /^(an?|per|every|each|the|by|in|and|or|of|on|for|to|at|this|before|days|weeks|months)$/i;
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+export function readGoal(title) {
+  let text = ` ${title.toLowerCase().replace(/(\d),(?=\d{3})/g, '$1')} `;
+  text = text.replace(/\bonce\b/g, '1 times').replace(/\btwice\b/g, '2 times').replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (w) => WORDS[w]);
+  const rate = /\b(?:every|each|an?|per)\s+(day|week|month|night|morning|evening)\b/.exec(text) ?? /\b(daily|weekly|monthly|nightly)\b/.exec(text);
+  const per = rate && (/^week/.test(rate[1]) ? 'week' : /^month/.test(rate[1]) ? 'month' : 'day');
+  // The number, and what it counts. A year, and names like "5k" or "1st", are not amounts.
+  const cash = /([$€£])\s?(\d+(?:\.\d+)?)(k?)\b/.exec(text);
+  const plain = [...text.matchAll(/(?<![\w.$€£:/])(\d+(?:\.\d+)?)(?![\d:/.]*[:/\d])(%|\s+[a-z]+(?:\s+(?!this\b|times\b)[a-z]+s\b)?)?(?!\w)/g)].find((m) => !/^20\d\d$/.test(m[1]));
+  // Two words when the second is what is counted, as in "Japanese words".
+  const words = (plain?.[2] ?? '').trim().split(/\s+/);
+  const both = words.length > 1 && !words[0].endsWith('s') && !SMALL.test(words[0]) ? words.join(' ') : words[0];
+  const word = title.match(new RegExp(both.replace(/\s/g, '\\s+'), 'i'))?.[0] ?? both;
+  const found = cash ? { target: Number(cash[2]) * (cash[3] ? 1000 : 1), unit: cash[1] }
+    : plain ? { target: Number(plain[1]), unit: SMALL.test(word) ? '' : word } : null;
+  if (found && /\b(at most|no more than|less than|fewer than|limit|max|maximum)\b/.test(text) || (cash && /\bunder\b/.test(text))) return { type: 'limit', ...found, per: per ?? '' };
+  if (per) return { type: 'regular', target: found?.target ?? 1, unit: found?.unit || 'times', per };
+  const known = KNOWN.find(([name]) => name.test(title));
+  if (known && !found && /\b(read|study|finish|listen)/i.test(title)) return { type: 'total', target: known[1], unit: 'chapters', parts: known[2] ?? '' };
+  if (found && !/\bsav(e|ing)\b/.test(text) && /\b(down to|up to|get to|reach|weigh|hit|under|below)\s+[$€£]?\d/.test(text)) return { type: 'level', ...found };
+  if (found) return { type: 'total', ...found };
+  return /^\s*(finish|build|visit|plan|write|launch|organi[sz]e|clean|fix|paint|move|buy|sell|get|renew|book|graduate|apply)\b/.test(text) ? { type: 'done' } : null;
+}
+
 // Reads parts typed one to a line. "Gospels 89" is a part with its own number, and "Book the venue" is a step to finish.
 export function readParts(text) {
   return text.split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
@@ -286,7 +392,8 @@ export function readParts(text) {
   });
 }
 
-// Every top-level goal counts the same. Goals whose category was deleted land in "No category".
+// One row for each main category, with its subcategories' goals. Every top-level goal counts the same, and goals whose
+// category was deleted land in "No category".
 export function summary(data, year, ix = index(data)) {
   const top = ix.goals.filter((g) => g.year === year && !g.parentId);
   const cats = categories(data);
@@ -297,7 +404,7 @@ export function summary(data, year, ix = index(data)) {
     done: goals.filter((g) => progressAt(ix, g) >= 1).length,
     progress: average(goals.map((g) => progressAt(ix, g))),
   });
-  const rows = cats.map((c) => row(c, top.filter((g) => g.categoryId === c.id)));
+  const rows = cats.filter((c) => !c.parentId).map((c) => row(c, top.filter((g) => cats.some((x) => x.id === g.categoryId && (x === c || x.parentId === c.id)))));
   const loose = top.filter((g) => !known.has(g.categoryId));
   if (loose.length) rows.push(row(null, loose));
   return { ...row(null, top), rows: rows.filter((r) => r.count) };

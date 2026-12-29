@@ -1,5 +1,15 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
+// Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.3.0', date: '2026-12-29', changes: [
+    'The Goals tab makes categories and subcategories, with a plus on each to add a goal there',
+    'A new goal window that fits any goal: a total, something regular, a level, a limit, or something to finish',
+    'Type a name like “Read 24 books” or “Run 3 times a week” and the rest fills itself in',
+    'Parts are now called sub-goals, and can be added right from the Goals tab',
+    'The board appears once you have 4 goals, and arranges itself as you add more',
+    'Up to 8 goals get their own tile, shared between categories. Every goal is in the All goals table',
+    'If you move tiles yourself, your order is kept. “Arrange the board for me” hands it back',
+  ] },
   { version: '1.2.0', date: '2026-12-29', changes: [
     'Sign in with your Lexium email and password, once on each device. No more pasting tokens',
   ] },

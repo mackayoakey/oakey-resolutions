@@ -198,8 +198,18 @@ export function scope() {
   const ix = core.index(app.data);
   const all = ix.goals.filter((g) => g.year === app.year && !g.parentId);
   const cats = core.categories(app.data);
-  const inside = (id) => all.filter((g) => (id === 'none' ? !cats.some((c) => c.id === g.categoryId) : g.categoryId === id));
+  // A category's goals, with those of its subcategories.
+  const inside = (id) => {
+    const family = core.categoryFamily(app.data, id);
+    return all.filter((g) => (id === 'none' ? !cats.some((c) => c.id === g.categoryId) : family.includes(g.categoryId)));
+  };
   if (app.category && !inside(app.category).length) app.category = null;
   return { ix, all, cats, inside, goals: app.category ? inside(app.category) : all };
 }
-export const categoryName = (id) => core.categories(app.data).find((c) => c.id === id)?.name ?? 'No category';
+// "Language / Japanese" for a subcategory.
+export function categoryName(id) {
+  const cats = core.categories(app.data);
+  const c = cats.find((x) => x.id === id);
+  return c ? [cats.find((x) => x.id === c.parentId)?.name, c.name].filter(Boolean).join(' / ') : 'No category';
+}
+export const categoryOptions = () => core.categories(app.data).map((c) => [c.id, categoryName(c.id)]);
