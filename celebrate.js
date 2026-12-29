@@ -30,7 +30,7 @@ function show(ix, goal) {
   const canvas = h('canvas', { width: 440, height: 440, 'aria-hidden': 'true' });
   const left = core.daysBetween(today(), goal.due ?? `${goal.year}-12-31`);
   const box = $('cheer');
-  const total = ix.goals.filter((g) => g.year === goal.year && !g.parentId);
+  const total = core.measured(ix, ix.goals.filter((g) => g.year === goal.year && !g.parentId));
   const done = total.filter((g) => core.progressAt(ix, g) >= 1).length;
   box.replaceChildren(canvas, h('p', { class: 'muted' }, `Finished ${date(today())}${left > 1 ? `, ${left} days early` : ''}`), h('h2', { id: 'cheertitle' }, goal.title),
     h('p', {}, goal.kind === 'done' && !ix.kids(goal.id).length ? '' : `${whereText(ix, goal)}. `, `${done} of ${total.length} ${goal.year} goals complete.`),

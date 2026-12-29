@@ -36,7 +36,7 @@ function filters(cls) {
   const shown = cats.filter((c) => !c.parentId || c.parentId === main);
   const list = [[null, 'All', all], ...shown.map((c) => [c.id, c.name, inside(c.id), c.parentId]), ['none', 'No category', inside('none')]].filter(([id, , goals]) => id === null || goals.length);
   if (list.length < 3) return null;
-  return h('div', { class: cls, role: 'group', 'aria-label': 'Categories' }, list.map(([id, name, goals, sub]) => h('button', { class: sub ? 'sub' : null, 'aria-pressed': String(app.category === id), onclick: () => { app.category = id; draw(); } }, h('span', {}, name), h('small', {}, pct(headline(ix, goals).p)))));
+  return h('div', { class: cls, role: 'group', 'aria-label': 'Categories' }, list.map(([id, name, goals, sub]) => h('button', { class: sub ? 'sub' : null, 'aria-pressed': String(app.category === id), onclick: () => { app.category = id; draw(); } }, h('span', {}, name), h('small', {}, core.measured(ix, goals).length ? pct(headline(ix, goals).p) : ''))));
 }
 
 function page() {

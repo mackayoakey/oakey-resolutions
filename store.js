@@ -110,8 +110,10 @@ const READ = {
 
 // Goals linked to an app are brought in line with what was last read from it. Returns whether anything changed.
 export function applyFeeds() {
+  const starts = sources.feedStarts(app.data, metrics());
+  for (const g of starts) put('goals', g);
   const changes = sources.feedChanges(app.data, metrics());
-  if (!changes.length) return false;
+  if (!changes.length) return starts.length > 0;
   const changed = new Map(changes.map((e) => [e.id, e]));
   app.data.entries = [...app.data.entries.filter((e) => !changed.has(e.id)), ...changed.values()];
   return true;
@@ -204,7 +206,9 @@ export function scope() {
     return all.filter((g) => (id === 'none' ? !cats.some((c) => c.id === g.categoryId) : family.includes(g.categoryId)));
   };
   if (app.category && !inside(app.category).length) app.category = null;
-  return { ix, all, cats, inside, goals: app.category ? inside(app.category) : all };
+  // every has all goals in view, and goals only those with a progress.
+  const every = app.category ? inside(app.category) : all;
+  return { ix, all, cats, inside, every, goals: core.measured(ix, every) };
 }
 // "Language / Japanese" for a subcategory.
 export function categoryName(id) {

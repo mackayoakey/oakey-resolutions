@@ -133,3 +133,42 @@ test('a limit moves with the calendar while it is kept, and falls behind when it
   assert.equal(at(1200, '2027-12-31').st.over, true);
   assert.ok(at(1200, '2027-12-31').p < 1);
 });
+
+test('goals to keep in mind have no progress and change no average', () => {
+  const d = make([goal({ target: 10 }), goal({ id: 'm', kind: 'mind', target: null }), goal({ id: 'n', kind: 'mind', target: null })], [entry({ value: 5 }), entry({ id: 'x', goalId: 'm', value: 4 })], []);
+  const ix = c.index(d);
+  assert.equal(c.standing(ix, ix.byId.get('m'), '2027-12-01').state, 'mind');
+  assert.equal(c.summary(d, 2027).progress, 0.5);
+  assert.equal(c.series(ix, ix.goals, 2027, '2027-12-31').at(-1).p, 0.5);
+  // The one that has waited longest comes first, and those never checked in take turns.
+  assert.deepEqual(c.mindful(ix, ix.goals, '2027-07-01').map((g) => g.id), ['n', 'm']);
+  const three = c.index(make(['a', 'b', 'c', 'e', 'f'].map((id) => goal({ id, kind: 'mind' }))));
+  const first = new Set(['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-02-01'].map((day) => c.mindful(three, three.goals, day)[0].id));
+  assert.equal(first.size, 5);
+  assert.ok(!c.blocks(d, 2027).some((b) => b.of === 'goal:m'));
+  assert.ok(c.blocks(d, 2027).some((b) => b.of === 'mind'));
+});
+
+test('a list counts finished items against its target, and an item can stand for another goal', () => {
+  const item = (id, more) => goal({ id, parentId: 'g', kind: 'done', target: null, start: null, ...more });
+  const d = make([goal({ kind: 'list', target: 12, unit: 'books' }), item('a'), item('b', { follows: 'nt' }), goal({ id: 'nt', target: 260 })], [entry({ id: 'x', goalId: 'a', value: 1, date: '2027-03-01' }), entry({ id: 'y', goalId: 'nt', value: 259 })]);
+  assert.equal(c.rollup(c.index(d), d.goals[0]).now, 1);
+  d.entries.push(entry({ id: 'z', goalId: 'nt', value: 1, date: '2027-05-01' }));
+  const ix = c.index(d);
+  assert.equal(c.rollup(ix, d.goals[0]).now, 2);
+  assert.equal(c.progressAt(ix, d.goals[0]), 2 / 12);
+  assert.equal(c.rollup(ix, d.goals[0], '2027-04-01').now, 1);
+  assert.deepEqual(c.standing(ix, d.goals[0], '2027-07-02').gap, { by: 4, unit: 'books' });
+  // The other goal being deleted leaves an item to check off.
+  d.goals[3].deleted = true;
+  assert.equal(c.progressAt(c.index(d), d.goals[2]), 0);
+});
+
+test('a few whole things are not behind until a whole one is due', () => {
+  const g = goal({ target: 4, unit: 'visits' });
+  const at = (day) => c.standing(c.index(make([g])), g, day);
+  assert.equal(at('2027-03-20').state, 'on-track');
+  assert.deepEqual([at('2027-04-05').state, at('2027-04-05').gap.by], ['behind', 1]);
+  const hours = goal({ target: 10, unit: 'hours' });
+  assert.equal(c.standing(c.index(make([hours])), hours, '2027-02-01').state, 'behind');
+});

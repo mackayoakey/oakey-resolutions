@@ -100,3 +100,34 @@ test('feeds: settle after one pass, follow corrections, and keep typed updates a
   assert.equal(s.feedChanges(d, [], 6).length, 0, 'a missing metric changes nothing');
   assert.equal(c.currentValue({ ...d, goals: [goal({})] }, goal({})), 50, 'unlinking brings typed updates back');
 });
+test('fitness: a best is beaten once a year, against everything before that year', () => {
+  assert.deepEqual(find(s.fitnessMetrics(pb), 'fitness:beaten').points, [['2027-03-01', 1]]);
+  const more = { ...pb, activities: [{ id: 'x', name: '10K Run', direction: 'lower', attempts: [{ date: '2027-05-01', result: 60 }, { date: '2028-05-01', result: 55 }, { date: '2028-06-01', result: 50 }] }] };
+  assert.deepEqual(find(s.fitnessMetrics(more), 'fitness:beaten').points, [['2028-05-01', 1]]);
+});
+test('fitness: a 10K counts from Strava or a Best, and finishes a goal once', () => {
+  const far = [{ date: '2027-06-01', distance: 9950, sport: 'run' }, { date: '2027-05-01', distance: 30000, sport: 'ride' }, { date: '2027-08-01', distance: 21100, sport: 'run' }];
+  const list = s.fitnessMetrics({ ...pb, activities: [{ id: 'x', name: '10K Run', direction: 'lower', attempts: [{ date: '2027-07-01', result: 60 }] }] }, far);
+  assert.deepEqual(find(list, 'fitness:ran-10k').points.map(([d]) => d), ['2027-06-01', '2027-07-01', '2027-08-01']);
+  assert.deepEqual(find(list, 'fitness:ran-half').points.map(([d]) => d), ['2027-08-01']);
+  const m = find(list, 'fitness:ran-10k');
+  assert.equal(s.kindOf(m), 'done');
+  const d = link([m], goal({ kind: 'done', source: m.id }));
+  assert.equal(c.progress(d, d.goals[0]), 1);
+  assert.equal(d.entries.length, 1);
+});
+test('ltm: hours by activity, with its own spellings', () => {
+  const state = { ...ltm, hiddenSessions: [], imported: [[4, 0, 3600, 'Japanese', 'Conversation', '']], toggl: { ...ltm.toggl, categories: ['Conversation', 'Vocab'], aliases: { chatting: 'Conversation' } } };
+  const old = { ...history, cats: ['Vocab', 'Conversation'] };
+  const list = s.ltmMetrics(state, old, { rows: [{ date: '2027-01-08', time: '10:00:00', seconds: 1800, project: 'Japanese', description: 'chatting', tags: [] }] });
+  assert.deepEqual(find(list, 'ltm:hours:japanese:conversation').points, [['2027-01-05', 1], ['2027-01-08', 0.5]]);
+  const sum = (id) => find(list, id).points.reduce((n, [, v]) => n + v, 0);
+  assert.equal(sum('ltm:hours'), sum('ltm:hours:japanese'));
+});
+test('a level can start from wherever the other app stands on the first day', () => {
+  const m = find(s.fitnessMetrics(pb), 'fitness:weight');
+  const g = goal({ kind: 'level', source: m.id, target: 140, start: 0, autoStart: true, startDate: '2027-01-01' });
+  assert.equal(s.feedStarts({ goals: [g] }, [m])[0].start, 150);
+  assert.deepEqual(s.feedStarts({ goals: [{ ...g, start: 150 }] }, [m]), []);
+  assert.deepEqual(s.feedStarts({ goals: [g] }, []), []);
+});
