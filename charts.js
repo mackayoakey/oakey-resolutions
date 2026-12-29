@@ -1,0 +1,118 @@
+// charts.js: every chart, drawn from core.js numbers. Each returns an element.
+import * as core from './core.js';
+import { app, today } from './store.js';
+import { MONTHS, amount, date, h, num, pct, s, withUnit } from './ui.js';
+
+const thin = { 'vector-effect': 'non-scaling-stroke' };
+const path = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * 1000).toFixed(1)} ${((1 - y) * 1000).toFixed(1)}`).join('');
+const clamp = (n) => Math.min(1, Math.max(0, n));
+
+// A ruler: how far along, twelve ticks, and an orange line where an even pace would be.
+export function scale(p, due, label) {
+  return h('div', { class: 'scale', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) },
+    h('i', { css: { width: `${p * 100}%` } }), due != null && h('b', { css: { left: `${clamp(due) * 100}%` }, 'data-tip': `An even pace: ${pct(due)}` }));
+}
+export const bar = (p, label) => h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) }, h('i', { css: { width: `${p * 100}%` } }));
+
+// Progress through the year against an even pace.
+export function line(ix, goals, year, { small } = {}) {
+  const pts = core.series(ix, goals, year, today());
+  const even = core.paceLine(ix, goals, year);
+  const last = pts.at(-1);
+  const real = [[0, 0], ...pts.map((p) => [p.x, p.p])];
+  // Goals such as "reach a weight" can start the year part of the way there.
+  if (pts[0]) real[0][1] = Math.min(pts[0].p, core.series(ix, goals, year, `${year}-01-01`)[0]?.p ?? 0);
+  const words = last ? `${pct(last.p)} by ${date(last.date)}` : 'Nothing yet';
+  return h('div', { class: `line${small ? ' small' : ''}` },
+    h('div', { class: 'plot', role: 'img', 'aria-label': `Progress through ${year}: ${words}` },
+      s('svg', { viewBox: '0 0 1000 1000', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+        s('path', { class: 'grid', d: 'M0 0H1000M0 500H1000M0 1000H1000', ...thin }),
+        last && s('path', { class: 'area', d: `${path(real)}L${last.x * 1000} 1000L0 1000z` }),
+        s('path', { class: 'even', d: path([[0, 0], ...even.map((p) => [p.x, p.p])]), ...thin }),
+        last && s('path', { class: 'real', d: path(real), ...thin })),
+      last && h('span', { class: 'dot', css: { left: `${last.x * 100}%`, top: `${(1 - last.p) * 100}%` } }),
+      !small && pts.map((p, i) => h('span', { class: 'hit', css: { left: `${(i ? (pts[i - 1].x + p.x) / 2 : 0) * 100}%`, width: `${((pts[i + 1] ? (p.x + pts[i + 1].x) / 2 : p.x + 0.01) - (i ? (pts[i - 1].x + p.x) / 2 : 0)) * 100}%` }, 'data-tip': `${date(p.date)}: ${pct(p.p)}` }))),
+    !small && h('div', { class: 'xaxis', 'aria-hidden': 'true' }, [0, 3, 6, 9].map((m) => h('span', { css: { left: `${m / 12 * 100}%` } }, MONTHS[m]))));
+}
+
+export function months(ix, goal, year) {
+  const list = core.byMonth(ix, goal, year, today());
+  const all = core.rollup(ix, goal);
+  const target = all ?? (goal.kind === 'total' ? goal : null);
+  // What each month needs for an even pace. A level has no monthly amount.
+  const need = target && goal.kind !== 'level' ? (target.target - target.start) / 12 : 0;
+  const lows = goal.kind === 'level' ? Math.min(...list.filter((v) => v != null), goal.target) * 0.98 : 0;
+  const top = Math.max(need, ...list.map((v) => v ?? 0), goal.kind === 'level' ? Math.max(goal.start ?? 0, goal.target) : 0) || 1;
+  const unit = all?.unit ?? goal.unit ?? '';
+  const now = today().slice(0, 7);
+  return h('div', { class: 'months', role: 'img', 'aria-label': `By month: ${list.map((v, i) => (v == null ? '' : `${MONTHS[i]} ${num(v)}`)).filter(Boolean).join(', ') || 'nothing yet'}` },
+    h('div', { class: 'plot' },
+      list.map((v, i) => h('span', { class: `col${`${year}-${String(i + 1).padStart(2, '0')}` === now ? ' now' : ''}`, 'data-tip': v == null ? null : `${MONTHS[i]}: ${withUnit(v, unit)}` },
+        h('i', { css: { height: `${v == null ? 0 : Math.max(v > lows ? 3 : 0, (v - lows) / (top - lows) * 100)}%` } }))),
+      need > 0 && h('b', { css: { bottom: `${need / top * 100}%` }, 'data-tip': `An even pace: ${withUnit(Math.round(need * 10) / 10, unit)} a month` })),
+    h('div', { class: 'names', 'aria-hidden': 'true' }, MONTHS.map((m) => h('span', {}, m[0]))));
+}
+
+export function gauge(p, due, label) {
+  const a = Math.PI * (1 - clamp(due));
+  return s('svg', { class: 'gauge', viewBox: '0 0 220 124', role: 'img', 'aria-label': `${label}: ${pct(p)}` },
+    s('path', { class: 'track', d: 'M20 112A90 90 0 0 1 200 112' }),
+    p > 0 && s('path', { class: 'fill', d: 'M20 112A90 90 0 0 1 200 112', pathLength: 100, 'stroke-dasharray': `${p * 100} 101` }),
+    s('path', { class: 'needle', d: `M110 112L${110 + 70 * Math.cos(a)} ${112 - 70 * Math.sin(a)}` }),
+    s('circle', { cx: 110, cy: 112, r: 8 }));
+}
+
+// One dot for each thing to count, for goals with a small number.
+export const dots = (now, total) => h('div', { class: 'dots', role: 'img', 'aria-label': `${num(now)} of ${total}` },
+  Array.from({ length: total }, (_, i) => h('span', { class: i < Math.floor(now) ? 'on' : '' })));
+
+// A square for every day of the year. Darker means more updates. Pressing a day shows what was logged.
+export function heatmap(ix, goals, year, onday) {
+  const acts = core.activity(ix, goals, year);
+  const days = core.daysOf(year);
+  const now = today();
+  const half = days.findIndex((d) => d.slice(5, 7) === '07');
+  const block = (list) => {
+    const lead = core.weekday(list[0]);
+    const weeks = Math.ceil((lead + list.length) / 7);
+    const names = list.map((d, i) => [d, i]).filter(([d]) => d.endsWith('-01'));
+    return h('div', { class: 'heat', css: { '--weeks': weeks } },
+      h('div', { class: 'names', 'aria-hidden': 'true' }, names.map(([d, i]) => h('span', { css: { left: `${Math.ceil((lead + i) / 7) / weeks * 100}%` } }, MONTHS[Number(d.slice(5, 7)) - 1]))),
+      h('div', { class: 'cells' }, Array.from({ length: lead }, () => h('span')),
+        list.map((d) => {
+          const n = acts.get(d)?.length ?? 0;
+          const cls = `${d > now ? 'later' : `l${n > 3 ? 4 : n}`}${d === now ? ' today' : ''}`;
+          return n ? h('button', { type: 'button', class: cls, tabindex: -1, 'data-tip': `${date(d)}: ${n} ${n === 1 ? 'update' : 'updates'}`, 'aria-label': `${date(d)}, ${n} updates`, onclick: () => onday?.(d, acts.get(d)) })
+            : h('span', { class: cls, 'data-tip': d > now ? null : date(d) });
+        })));
+  };
+  return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, block(days.slice(0, half)), block(days.slice(half)));
+}
+
+// Every goal as a ring on one dial, with today as the dotted line.
+export const HUES = ['#e0b95c', '#7fb0e6', '#e58d73', '#d794bd', '#7fc49c', '#b3a4e8', '#d3cf73', '#77c7c9'];
+export function orbit(ix, goals, chosen, onpick) {
+  const cats = core.categories(app.data).map((c) => c.id);
+  const hue = (g) => (cats.includes(g.categoryId) ? HUES[cats.indexOf(g.categoryId) % HUES.length] : '#c9c9c0');
+  const gap = Math.min(27, 215 / Math.max(1, goals.length - 1));
+  const at = (r, turn) => [360 + r * Math.cos((turn - 0.25) * 2 * Math.PI), 360 + r * Math.sin((turn - 0.25) * 2 * Math.PI)];
+  const now = core.expected({ year: goals[0]?.year ?? app.year }, today());
+  const [x1, y1] = at(330 - gap * (goals.length - 1) - 14, now);
+  const [x2, y2] = at(352, now);
+  const rings = goals.map((g, i) => {
+    const r = 330 - i * gap;
+    const p = core.progressAt(ix, g);
+    const [x, y] = at(r, p);
+    const on = g.id === chosen;
+    const w = Math.max(3, gap * (on ? 0.55 : 0.33));
+    return { ring: s('g', { class: `ring${on ? ' on' : ''}`, 'data-tip': `${g.title}: ${pct(p)}`, onclick: () => onpick(g.id) },
+      s('circle', { class: 'track', cx: 360, cy: 360, r }), s('circle', { class: 'touch', cx: 360, cy: 360, r, 'stroke-width': gap }),
+      p > 0 && s('circle', { cx: 360, cy: 360, r, fill: 'none', stroke: hue(g), 'stroke-width': w, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': `${Math.min(99.99, p * 100)} 100`, transform: 'rotate(-90 360 360)' })),
+    dot: s('circle', { class: 'planet', cx: x, cy: y, r: w * 0.62 + 3, fill: hue(g) }) };
+  });
+  const ticks = Array.from({ length: 12 }, (_, i) => { const [a, b] = at(345, i / 12); const [c, d] = at(354, i / 12); return s('line', { x1: a, y1: b, x2: c, y2: d }); });
+  return { hue, el: s('svg', { class: 'orbit', viewBox: '0 0 720 720', role: 'img', 'aria-label': 'A ring for each goal, filled as far as it has come' },
+    s('circle', { class: 'disc', cx: 360, cy: 360, r: 345 }), rings.map((r) => r.ring), now > 0 && s('path', { class: 'now', d: `M${x1} ${y1}L${x2} ${y2}` }), rings.map((r) => r.dot), ticks) };
+}
+
+export const big = (goal, all, value) => (all ? amount(all.now, all.unit) : goal.kind === 'done' ? pct(value) : amount(value, goal.unit));
