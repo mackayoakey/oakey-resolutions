@@ -22,7 +22,7 @@ It is a screen lock, not encryption. The passcode is never saved: the private da
 ## Connected apps
 A goal can take its progress from another app instead of typed updates (`goal.source` holds a metric id).
 - **Personal Bests:** `data/personal-bests.json` and `strava/runs.json` in the private `personal-bests-tracker` repository
-- **Oakey LTM:** `ltm/state.json` in the private `ltm-data` repository. Language hours also need the Toggl history built into LTM's page (`const DATA = …`), read from `/oakey-ltm/index.html` on this same web address. If LTM changes how it stores that line, update `readHistory`.
+- **Oakey LTM:** `ltm/state.json` in the private `ltm-data` repository, and `ltm/toggl.json`, which an hourly job there fills with new Toggl sessions. Language hours also need the Toggl history built into LTM's page (`const DATA = …`), read from `/oakey-ltm/index.html` on this same web address. If LTM changes how it stores that line, update `readHistory`.
 
 The sync token must include both repositories. Resolutions only reads them. Progress is copied into the goals file as entries marked `feed`.
 

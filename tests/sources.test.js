@@ -74,6 +74,14 @@ test('language: hours follow the rules LTM uses', () => {
   assert.equal(s.suggest(find(list, 'ltm:project:ja:h'), 2027).target, null);
   assert.equal(s.suggest(find(list, 'ltm:project:ja:pct'), 2029).target, 100);
 });
+test('language: new Toggl sessions count once, before LTM has saved them', () => {
+  const row = (date, time, project = 'Japanese', tags = []) => ({ date, time, project, seconds: 3600, tags });
+  const feed = { rows: [row('2027-01-02', '00:00:00'), row('2027-01-03', '01:00:00'), row('2027-01-08', '20:00:00', 'Japanese', ['jst']), row('2027-01-08', '01:00:00', 'Freelance'), row('2027-01-04', '00:00:00')] };
+  // The first two are already known, the fourth is excluded, and the last is hidden.
+  assert.deepEqual(find(s.ltmMetrics(ltm, history, feed), 'ltm:hours:japanese').points, [['2027-01-02', 2], ['2027-01-03', 0.5], ['2027-01-09', 1]]);
+  const shifted = { rows: [3, 4, 5, 6, 7].map((h) => row('2027-01-02', `0${h}:00:00`)) };
+  assert.deepEqual(s.togglSessions(ltm, history, shifted), [], 'times that do not line up are not added');
+});
 test('language: without the history, hours are left out rather than shown as zero', () => {
   const list = s.ltmMetrics(ltm, null);
   assert.equal(list.some((m) => m.group === 'Language: hours' || m.unit === 'hours'), false);

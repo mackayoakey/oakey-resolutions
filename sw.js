@@ -4,7 +4,7 @@
 // same as being online, and files from two versions never mix. A new version is fetched in the background, and the
 // page then reloads itself when nothing is being typed.
 const PREFIX = 'resolutions-';
-const CACHE = `${PREFIX}v4`;
+const CACHE = `${PREFIX}v5`;
 const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'versions.js', 'app.js', 'store.js', 'access.js', 'gate.js', 'core.js', 'sources.js', 'github.js', 'ui.js', 'charts.js', 'board.js', 'goals.js', 'settings.js', 'celebrate.js',
   'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const OURS = new Set(SHELL.map((u) => new URL(u, self.registration.scope).pathname));

@@ -85,15 +85,40 @@ export function readHistory(html) {
   return d;
 }
 
-// Hours by language and day, worked out the way LTM does: built-in sessions first, then ones added by Sync,
+// Sessions from ltm/toggl.json, which an hourly job in ltm-data fills, in the form LTM saves them. Reading them here
+// means new time counts before LTM is next opened. These are LTM's own rules (its feedPrepare and prepareImport).
+export function togglSessions(state, history, feed) {
+  if (!Array.isArray(feed?.rows) || (state.prefs?.sync?.mode ?? 'auto') !== 'auto') return [];
+  const zones = state.toggl?.tz ?? {};
+  const excluded = list(state.toggl?.excluded);
+  const epoch = Date.parse(`${history.epoch}T00:00:00Z`);
+  const rows = feed.rows.map((r) => {
+    const [h, m, s] = String(r.time).split(':').map(Number);
+    const tag = list(r.tags).map((t) => String(t).trim().toUpperCase()).find((t) => zones[t] != null) ?? '';
+    return [(Date.parse(`${r.date}T00:00:00Z`) - epoch) / 86400000, h * 3600 + m * 60 + (s || 0), Number(r.seconds), String(r.project ?? '').trim(), r.description ?? '', tag];
+  }).filter(([day, start, seconds, project]) => Number.isFinite(day) && Number.isFinite(start) && seconds > 0 && project && !excluded.includes(project));
+  // Where the job overlaps the built-in history the start times must line up. If not, time would be counted twice.
+  const built = new Set(history.rows.map((r) => `${r[0]}|${r[1]}`));
+  const end = history.rows.reduce((max, r) => Math.max(max, r[0]), 0);
+  const overlap = rows.filter((r) => r[0] < end);
+  if (overlap.length >= 5 && overlap.filter((r) => built.has(`${r[0]}|${r[1]}`)).length < overlap.length / 2) return [];
+  return rows;
+}
+
+// Hours by language and day, worked out the way LTM does: built-in sessions first, then ones LTM added, then new ones from Toggl,
 // without hidden sessions or excluded Toggl projects, and with each session's time zone applied.
-function hoursByLanguage(state, history) {
+function hoursByLanguage(state, history, feed) {
   const project = {};
   for (const l of state.languages) for (const p of list(l.projects)) project[p] = l.id;
   const key = (day, start) => `${day}|${start}`;
   const base = history.rows.map((r) => [r[0], r[1], r[2], history.langs[r[3]], history.tags[r[5]]]);
   const known = new Set(base.map((r) => key(r[0], r[1])));
-  const added = list(state.imported).filter((r) => !known.has(key(r[0], r[1]))).map((r) => [r[0], r[1], r[2], r[3], r[5] || '']);
+  const added = [];
+  for (const r of [...list(state.imported), ...togglSessions(state, history, feed)]) {
+    if (known.has(key(r[0], r[1]))) continue;
+    known.add(key(r[0], r[1]));
+    added.push([r[0], r[1], r[2], r[3], r[5] || '']);
+  }
   const hidden = new Set(list(state.hiddenSessions));
   const excluded = new Set(list(state.toggl?.excluded));
   const zone = state.toggl?.tz ?? {};
@@ -108,11 +133,12 @@ function hoursByLanguage(state, history) {
 }
 
 // history is null when LTM's page could not be read. The hours are then left out, and everything else still works.
-export function ltmMetrics(state, history) {
+// feed is ltm/toggl.json, or null when there is none.
+export function ltmMetrics(state, history, feed = null) {
   if (!Array.isArray(state?.languages)) throw new Error('The Oakey LTM file is not in the form Resolutions expects.');
   const out = [];
   const add = (group, id, label, unit, mode, points, more = {}) => out.push({ app: 'ltm', id: `ltm:${id}`, group, label, unit, mode, points, ...more });
-  const hours = history ? hoursByLanguage(state, history) : null;
+  const hours = history ? hoursByLanguage(state, history, feed) : null;
   const before = (lang) => list(state.pre).reduce((sum, p) => sum + (Number(p.hours?.[lang]) || 0), 0);
   const running = (points, from) => {
     let sum = from;
