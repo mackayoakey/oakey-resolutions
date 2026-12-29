@@ -131,3 +131,20 @@ test('a level can start from wherever the other app stands on the first day', ()
   assert.deepEqual(s.feedStarts({ goals: [{ ...g, start: 150 }] }, [m]), []);
   assert.deepEqual(s.feedStarts({ goals: [g] }, []), []);
 });
+
+test('lexium: words stand at a level, reading adds up, and all languages are joined', () => {
+  const stats = { format: 'lexium-stats-v1', languages: [
+    { code: 'es', name: 'Spanish', words: [['2026-12-20', 900, 50, 3], ['2027-01-04', 910, 45, 0], ['2027-01-08', 905, 60, 0]], read: [['2027-01-04', 2, 350]], finished: [['2027-01-06', 1]] },
+    { code: 'ru', name: 'Russian', words: [['2027-01-04', 7, 1, 0]], read: [['2027-01-04', 1, 100], ['2027-01-05', 1, 90]], finished: [] }] };
+  const m = s.lexiumMetrics(stats);
+  assert.deepEqual(find(m, 'lexium:known').points, [['2026-12-20', 900], ['2027-01-04', 917], ['2027-01-08', 912]]);
+  assert.deepEqual(find(m, 'lexium:met:es').points.at(-1), ['2027-01-08', 965]);
+  assert.deepEqual(find(m, 'lexium:read').points, [['2027-01-04', 450], ['2027-01-05', 90]]);
+  assert.deepEqual(find(m, 'lexium:days').points, [['2027-01-04', 1], ['2027-01-05', 1]]);
+  const learned = link(m, goal({ source: 'lexium:new:es' }));
+  assert.equal(c.progress(learned, learned.goals[0]), 0.05);
+  const known = link(m, goal({ kind: 'level', source: 'lexium:known:es', target: 2000 }));
+  assert.equal(c.currentValue(known, known.goals[0]), 905);
+  assert.equal(new Set(m.map((x) => x.id)).size, m.length);
+  assert.throws(() => s.lexiumMetrics({ languages: [] }));
+});

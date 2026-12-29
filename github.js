@@ -50,6 +50,9 @@ export async function readData(cfg) {
   return { sha: file.sha, data: text.trim() ? JSON.parse(text) : null };
 }
 
+// Whether the token may see one of the other apps' repositories.
+export const canRead = async (cfg, repo) => (await fetch(`${API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(repo)}`, { headers: headers(cfg), cache: 'no-store' })).ok;
+
 // Reads a JSON file from one of the other apps' private repositories. Resolutions never writes to them.
 export async function readOther(cfg, repo, path) {
   const res = await fetch(`${API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(repo)}/contents/${path}`, {

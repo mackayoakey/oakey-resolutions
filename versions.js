@@ -1,6 +1,9 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.9.0', date: '2026-12-29', changes: [
+    'Goals can follow Lexium: words known, learned and read, pages, and books finished, for each language and all together. Settings, Sync shows whether it can be read',
+  ] },
   { version: '1.8.0', date: '2026-12-29', changes: [
     'Choose up to 5 goals to focus on each month. They come first on the board',
     'A recap of each month: what was finished, what moved, and what slipped. It shows up on the board when a month ends, and Charts has them all',
