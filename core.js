@@ -26,10 +26,14 @@ const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.cre
 export const categories = (data) => alive(data.categories).sort(byOrder);
 export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year).sort(byOrder);
 export const childrenOf = (data, goalId) => alive(data.goals).filter((g) => g.parentId === goalId).sort(byOrder);
-export const entriesOf = (data, goalId) =>
-  alive(data.entries)
-    .filter((e) => e.goalId === goalId)
+// A goal linked to another app (goal.source) counts only the entries copied from it, and other goals only their own.
+// So linking a goal, or unlinking it, never mixes the two or loses what was typed in.
+export function entriesOf(data, goalId) {
+  const linked = Boolean(data.goals.find((g) => g.id === goalId)?.source);
+  return alive(data.entries)
+    .filter((e) => e.goalId === goalId && Boolean(e.feed) === linked)
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+}
 
 // Where a goal stands now, in its own unit.
 export function currentValue(data, goal) {

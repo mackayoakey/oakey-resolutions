@@ -1,10 +1,11 @@
 // app.js: the screens, and saving. The goal logic is in core.js.
 import * as core from './core.js';
-import { checkRepo, readData, writeData } from './github.js';
+import * as sources from './sources.js';
+import { checkRepo, readData, readOther, writeData } from './github.js';
 
-const VERSION = '0.1';
+const VERSION = '0.2';
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
-const KEY = { data: 'resolutions.data', sync: 'resolutions.sync' };
+const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps' };
 
 const load = (key) => {
   try {
@@ -16,6 +17,8 @@ const load = (key) => {
 const saved = load(KEY.data);
 let data = core.isValidData(saved) ? saved : core.emptyData();
 let cfg = load(KEY.sync);
+// What was last read from the other apps, by app: { at, metrics, error }. Kept so the goal form works offline.
+let apps = load(KEY.apps) ?? {};
 let status = cfg ? 'Not synced yet' : 'Only on this device';
 const today = () => core.toISO(new Date());
 // Late in December people plan the next year, so the app opens on it.
@@ -76,6 +79,83 @@ function put(list, item) {
   const next = { createdAt: at, ...item, id: item.id ?? core.newId(), updatedAt: at };
   if (i < 0) data[list].push(next);
   else data[list][i] = next;
+}
+
+// ---------- the connected apps ----------
+
+const metrics = () => Object.values(apps).flatMap((a) => a.metrics ?? []);
+const metricOf = (goal) => metrics().find((m) => m.id === goal.source);
+const appOf = (goal) => sources.APPS[goal.source.split(':')[0]]?.name ?? 'another app';
+
+const READ = {
+  async fitness() {
+    const repo = sources.APPS.fitness.repo;
+    const pb = await readOther(cfg, repo, 'data/personal-bests.json');
+    let runs = [];
+    let note = '';
+    try {
+      runs = (await readOther(cfg, repo, 'strava/runs.json')).runs ?? [];
+    } catch (e) {
+      // No runs file just means Strava was never set up. Anything else would make days and miles look lower than they are.
+      if (e.status !== 404) throw e;
+    }
+    if (!runs.length) note = 'No Strava runs yet.';
+    return { metrics: sources.fitnessMetrics(pb, runs), note };
+  },
+  async ltm() {
+    const state = await readOther(cfg, sources.APPS.ltm.repo, 'ltm/state.json');
+    let history = null;
+    let note = '';
+    try {
+      const page = await fetch('/oakey-ltm/index.html');
+      if (!page.ok) throw new Error('The language hours in Oakey LTM could not be read.');
+      history = sources.readHistory(await page.text());
+    } catch {
+      note = 'Language hours could not be read. Words and projects are fine.';
+    }
+    const list = sources.ltmMetrics(state, history);
+    const last = list.find((m) => m.id === 'ltm:hours')?.points.at(-1)?.[0];
+    return { metrics: list, note: note || (last ? `Hours go up to ${last}.` : '') };
+  },
+};
+
+// Goals linked to an app are brought in line with what was last read from it. Returns whether anything changed.
+function applyFeeds() {
+  const changes = sources.feedChanges(data, metrics());
+  if (!changes.length) return false;
+  const changed = new Map(changes.map((e) => [e.id, e]));
+  data.entries = [...data.entries.filter((e) => !changed.has(e.id)), ...changed.values()];
+  return true;
+}
+
+let reading = null;
+function readApps(force) {
+  const last = Math.max(0, ...Object.values(apps).map((a) => a.tried ?? 0));
+  if (!cfg || (!force && Date.now() - last < 5 * 60000)) return Promise.resolve();
+  return (reading ??= readAppsOnce().finally(() => (reading = null)));
+}
+
+async function readAppsOnce() {
+  await Promise.all(Object.keys(READ).map(async (id) => {
+    const tried = Date.now();
+    try {
+      const got = await READ[id]();
+      apps[id] = { ...got, at: tried, tried };
+    } catch (e) {
+      const access = [403, 404].includes(e.status);
+      const error = access ? 'needs-access' : e instanceof TypeError ? 'Offline. Showing what was last read.' : e.message;
+      apps[id] = { ...apps[id], tried, error };
+    }
+  }));
+  if (!cfg) return;
+  try {
+    localStorage.setItem(KEY.apps, JSON.stringify(apps));
+  } catch { /* It is read again next time. */ }
+  if (applyFeeds()) {
+    store();
+    sync();
+  }
+  if (!$('dialog').open && !document.activeElement?.matches('input, select')) render();
 }
 
 let running = null;
@@ -160,6 +240,7 @@ const removeButton = (question, remove) => {
 };
 
 function goalDialog(goal, parent) {
+  const available = metrics();
   const g = goal ?? { kind: 'total', year, categoryId: parent?.categoryId, parentId: parent?.id ?? null };
   const kind = h('select', { name: 'kind' }, Object.entries(core.KINDS).map(([k, v]) => h('option', { value: k, selected: k === g.kind }, v.label)));
   const hint = h('small');
@@ -167,15 +248,42 @@ function goalDialog(goal, parent) {
     field('Start', h('input', { name: 'start', type: 'number', step: 'any', inputmode: 'decimal', value: g.start ?? 0 })),
     field('Goal', h('input', { name: 'target', type: 'number', step: 'any', inputmode: 'decimal', value: g.target ?? '' })),
     field('Unit', h('input', { name: 'unit', maxlength: 20, placeholder: 'chapters', value: g.unit ?? '' })));
+  // Linked goals: the app decides how it is measured, and fills in a starting point that can be changed.
+  const groups = Map.groupBy ? Map.groupBy(available, (m) => m.group) : available.reduce((out, m) => out.set(m.group, [...(out.get(m.group) ?? []), m]), new Map());
+  const lost = g.source && !available.some((m) => m.id === g.source);
+  const source = h('select', { name: 'source' }, h('option', { value: '' }, 'I update it myself'),
+    lost && h('option', { value: g.source, selected: true }, `From ${appOf(g)}`),
+    [...groups].map(([name, list]) => h('optgroup', { label: name }, list.map((m) => h('option', { value: m.id, selected: m.id === g.source }, m.label)))));
+  const sourceHint = h('small');
+  let filled = {};
+  const pick = () => {
+    const m = available.find((x) => x.id === source.value);
+    const form = source.form;
+    if (!m) return show();
+    kind.value = sources.kindOf(m);
+    const next = sources.suggest(m, year);
+    for (const name of ['title', 'unit', 'start', 'target']) {
+      const input = form.elements[name];
+      // Keep a name the person typed. The numbers belong to the old measure, so replace them.
+      if (name !== 'title' || !input.value.trim() || input.value === filled.title) input.value = next[name] ?? '';
+    }
+    filled = next;
+    show();
+  };
+  source.addEventListener('change', pick);
   const show = () => {
+    const m = available.find((x) => x.id === source.value);
+    kind.closest('label')?.toggleAttribute('hidden', Boolean(source.value));
+    sourceHint.textContent = !source.value ? '' : !m ? 'This is not available right now. Its progress so far is kept.'
+      : `${{ add: 'Everything logged between the two dates below is added up.', level: 'Follows the latest value you logged.', best: `Counts your ${m.lower ? 'lowest' : 'highest'} result between the two dates below.` }[m.mode]}${['min', 'hr'].includes(m.unit) ? ' Enter times as decimals: 25.5 is 25:30.' : ''}`;
     hint.textContent = core.KINDS[kind.value].hint;
     numbers.hidden = kind.value === 'done';
   };
   kind.addEventListener('change', show);
-  show();
   openDialog(goal ? 'Edit goal' : parent ? `New part of “${parent.title}”` : `New goal for ${year}`, [
     field('Name', h('input', { name: 'title', required: true, maxlength: 120, value: g.title ?? '' })),
     !g.parentId && field('Category', h('select', { name: 'categoryId' }, h('option', { value: '' }, 'No category'), core.categories(data).map((c) => h('option', { value: c.id, selected: c.id === g.categoryId }, c.name)))),
+    (available.length > 0 || g.source) && h('label', { class: 'field' }, h('span', {}, 'Where progress comes from'), source, sourceHint),
     h('label', { class: 'field' }, h('span', {}, 'How to measure it'), kind, hint),
     numbers,
     h('div', { class: 'grid' },
@@ -189,12 +297,16 @@ function goalDialog(goal, parent) {
     const start = Number(f.get('start') || 0);
     const target = Number(f.get('target'));
     if (k !== 'done' && (f.get('target') === '' || target === start)) return 'Enter a goal number that is different from the start.';
+    const linked = available.find((m) => m.id === f.get('source'));
+    // Without this, a time goal starting from 0 would look finished on the first run.
+    if (linked?.lower && start <= target) return 'Lower is better for this one, so the start should be higher than the goal.';
     put('goals', {
-      ...g, title, kind: k,
+      ...g, title, kind: k, source: f.get('source') || null,
       categoryId: g.parentId ? g.categoryId : f.get('categoryId') || null,
       start: k === 'done' ? null : start, target: k === 'done' ? null : target, unit: f.get('unit').trim(),
       startDate: f.get('startDate'), due: f.get('due'),
     });
+    applyFeeds();
   }, goal && removeButton('Delete it and its parts?', () => {
     const drop = (x) => {
       core.childrenOf(data, x.id).forEach(drop);
@@ -202,6 +314,18 @@ function goalDialog(goal, parent) {
     };
     drop(goal);
   }));
+  show();
+}
+
+// The history of a linked goal. It is changed in the other app, not here.
+function historyDialog(goal) {
+  const list = core.entriesOf(data, goal.id).reverse();
+  const m = metricOf(goal);
+  $('dialog').replaceChildren(h('h2', {}, goal.title),
+    h('p', { class: 'muted' }, `From ${appOf(goal)}${m ? `: ${m.label}` : ''}. To change it, log it there.`),
+    list.length ? h('ul', { class: 'history' }, list.slice(0, 60).map((e) => h('li', {}, h('span', {}, `${e.date}: ${goal.kind === 'total' ? '+' : ''}${num(e.value)} ${goal.unit}`)))) : h('p', {}, 'Nothing logged in these dates yet.'),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => $('dialog').close() }, 'Close')));
+  $('dialog').showModal();
 }
 
 function updateDialog(goal) {
@@ -267,7 +391,9 @@ function goalCard(goal, depth = 0) {
       h('div', { class: 'row' },
         depth < 2 && h('button', { class: 'link', 'aria-label': `Add a part to ${goal.title}`, onclick: () => goalDialog(null, goal) }, '+ Part'),
         h('button', { class: 'link', 'aria-label': `Edit ${goal.title}`, onclick: () => goalDialog(goal) }, 'Edit'),
-        !kids.length && h('button', { class: 'btn primary', 'aria-label': `Update ${goal.title}`, onclick: () => (goal.kind === 'done' ? toggleDone(goal) : updateDialog(goal)) }, goal.kind !== 'done' ? 'Update' : p ? 'Undo' : 'Done'))),
+        !kids.length && goal.source && h('button', { class: 'btn', 'aria-label': `History of ${goal.title}`, onclick: () => historyDialog(goal) }, 'History'),
+        !kids.length && !goal.source && h('button', { class: 'btn primary', 'aria-label': `Update ${goal.title}`, onclick: () => (goal.kind === 'done' ? toggleDone(goal) : updateDialog(goal)) }, goal.kind !== 'done' ? 'Update' : p ? 'Undo' : 'Done'))),
+    goal.source && !kids.length && h('p', { class: 'muted small' }, `Updates from ${appOf(goal)}`),
     kids.map((k) => goalCard(k, depth + 1)));
 }
 
@@ -312,6 +438,31 @@ function onboarding() {
   h('p', { class: 'muted center' }, 'Already set up on another device? ', h('a', { href: '#/settings' }, 'Connect sync instead'))];
 }
 
+function appsCard() {
+  const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const blocked = Object.keys(sources.APPS).filter((id) => apps[id]?.error === 'needs-access');
+  const check = async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Checking…';
+    await readApps(true);
+    render();
+  };
+  return h('section', { class: 'card' }, h('h2', {}, 'Connected apps'),
+    h('p', { class: 'muted' }, 'Goals can take their progress from these. Resolutions reads them and never changes them.'),
+    h('ul', { class: 'cats' }, Object.entries(sources.APPS).map(([id, app]) => {
+      const a = apps[id] ?? {};
+      const state = a.error === 'needs-access' ? 'Needs access' : a.error ? a.error : a.at ? `✓ Read ${when(a.at)}. ${a.note ?? ''}` : 'Not read yet';
+      return h('li', { class: 'app' }, h('strong', {}, app.name), h('span', { class: a.error ? 'error' : 'muted' }, state));
+    })),
+    blocked.length > 0 && h('div', {},
+      h('p', {}, 'Let your sync token read them. The token itself stays the same, so there is nothing to paste:'),
+      h('ol', {},
+        h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens', target: '_blank', rel: 'noopener' }, 'Open your tokens on GitHub'), ' and choose the one for Resolutions.'),
+        h('li', {}, 'Choose Edit. Under Repository access, add ', blocked.map((id) => sources.APPS[id].repo).join(' and '), `, and keep ${cfg.repo}.`),
+        h('li', {}, 'Save, then come back and press Check again.'))),
+    h('button', { class: `btn${blocked.length ? ' primary' : ''}`, onclick: check }, blocked.length ? 'Check again' : 'Read now'));
+}
+
 function settings() {
   const error = h('p', { class: 'error', role: 'alert' });
   const connect = async (e) => {
@@ -326,6 +477,7 @@ function settings() {
       cfg = next;
       localStorage.setItem(KEY.sync, JSON.stringify(cfg));
       await sync();
+      await readApps(true);
       render();
     } catch (err) {
       error.textContent = err instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : err.message;
@@ -337,12 +489,13 @@ function settings() {
       h('p', { class: 'muted', 'data-status': true }, status),
       cfg ? [h('p', {}, `Connected to ${cfg.owner}/${cfg.repo}.`), h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: sync }, 'Sync now'),
-        h('button', { class: 'btn', onclick: () => { cfg = null; localStorage.removeItem(KEY.sync); status = 'Only on this device'; render(); } }, 'Disconnect this device'))]
+        h('button', { class: 'btn', onclick: () => { cfg = null; apps = {}; localStorage.removeItem(KEY.apps); localStorage.removeItem(KEY.sync); status = 'Only on this device'; render(); } }, 'Disconnect this device'))]
       : h('form', { onsubmit: connect },
         field('GitHub username', h('input', { name: 'owner', required: true, value: 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
         field('Private data repository', h('input', { name: 'repo', required: true, value: 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
         field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'Kept on this device only. It is never part of your goals file.'),
         error, h('button', { class: 'btn primary' }, 'Connect'))),
+    cfg && appsCard(),
     data.onboarded && h('section', { class: 'card' }, h('h2', {}, 'Categories'), categoryEditor()),
     h('section', { class: 'card' }, h('h2', {}, 'Backup'), h('p', { class: 'muted' }, 'Save a copy of all your goals as a file.'),
       h('button', { class: 'btn', onclick: () => {
@@ -369,9 +522,10 @@ addEventListener('hashchange', () => {
   scrollTo(0, 0);
 });
 $('dialog').addEventListener('close', render);
-document.addEventListener('visibilitychange', () => !document.hidden && sync());
-addEventListener('online', sync);
+const refresh = () => sync().then(() => readApps());
+document.addEventListener('visibilitychange', () => !document.hidden && refresh());
+addEventListener('online', refresh);
 render();
-sync();
+refresh();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

@@ -50,6 +50,15 @@ export async function readData(cfg) {
   return { sha: file.sha, data: text.trim() ? JSON.parse(text) : null };
 }
 
+// Reads a JSON file from one of the other apps' private repositories. Resolutions never writes to them.
+export async function readOther(cfg, repo, path) {
+  const res = await fetch(`${API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(repo)}/contents/${path}`, {
+    headers: { ...headers(cfg), Accept: 'application/vnd.github.raw+json' }, cache: 'no-store',
+  });
+  if (!res.ok) fail(res);
+  return JSON.parse(await res.text());
+}
+
 export async function writeData(cfg, sha, data) {
   let bin = '';
   for (const byte of new TextEncoder().encode(JSON.stringify(data, null, 1))) bin += String.fromCharCode(byte);
