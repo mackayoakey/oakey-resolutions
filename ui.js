@@ -26,6 +26,8 @@ const ICONS = {
   plus: 'M11 4v14M4 11h14',
   check: 'M4 12l5 5L18 6',
   back: 'M13 5l-6 6 6 6',
+  down: 'M6 9l5 5 5-5',
+  more: 'M4.5 11h.01M11 11h.01M17.5 11h.01',
   next: 'M9 5l6 6-6 6',
 };
 export const icon = (name, size = 22) => s('svg', { 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 22 22', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s('path', { d: ICONS[name] }));
@@ -89,6 +91,46 @@ export const removeButton = (label, question, remove) => {
   } }, label);
 };
 
+// ---------- menus ----------
+// A button that opens a short list. items() gives { label, note, checked, danger, run }, and anything false is left out.
+export const menuIsOpen = () => Boolean(document.querySelector('.menu'));
+export function menuButton({ label, cls, content, items }) {
+  const wrap = h('div', { class: 'menuwrap' });
+  const button = h('button', { type: 'button', class: cls, 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => (wrap.querySelector('.menu') ? close(true) : open()) }, content);
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  const close = (back) => {
+    document.removeEventListener('pointerdown', outside, true);
+    wrap.querySelector('.menu')?.remove();
+    button.setAttribute('aria-expanded', 'false');
+    if (back) button.focus();
+  };
+  const open = () => {
+    const list = items().filter(Boolean);
+    const checks = list.some((i) => i.checked != null);
+    const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': label }, list.map((i) => h('button', { type: 'button', role: checks ? 'menuitemradio' : 'menuitem', 'aria-checked': checks ? String(Boolean(i.checked)) : null, class: i.danger ? 'danger' : null, onclick: () => { close(true); i.run(); } },
+      h('span', {}, i.label), i.note && h('small', {}, i.note), i.checked && icon('check', 16))));
+    wrap.append(menu);
+    button.setAttribute('aria-expanded', 'true');
+    if (menu.getBoundingClientRect().bottom > innerHeight - 70) menu.classList.add('up');
+    (menu.querySelector('[aria-checked="true"]') ?? menu.firstChild).focus({ preventScroll: true });
+    document.addEventListener('pointerdown', outside, true);
+  };
+  wrap.addEventListener('keydown', (e) => {
+    const all = [...wrap.querySelectorAll('.menu > *')];
+    if (!all.length) return;
+    const at = all.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? all.length - 1 : at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === 'Escape') close(true);
+    else if (to != null) all[(to + all.length) % all.length].focus();
+    else if (e.key === 'Tab') return close();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  wrap.append(button);
+  return wrap;
+}
+
 // ---------- short messages at the bottom ----------
 
 let toastTimer;
@@ -149,6 +191,8 @@ export function sortable(lists, { handle, ondrop }) {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
       if (!grip || !step) return;
       const item = grip.closest('[data-id]');
+      // A list can hold others, each with items of its own.
+      if (item.parentElement !== list) return;
       const all = [...item.parentElement.children].filter((c) => c.dataset.id);
       const other = all[all.indexOf(item) + step];
       if (!other) return;
@@ -167,6 +211,7 @@ export function sortable(lists, { handle, ondrop }) {
       const grip = e.target.closest(handle);
       if (!grip || e.button) return;
       const item = grip.closest('[data-id]');
+      if (item.parentElement !== list) return;
       const from = { x: e.clientX, y: e.clientY };
       const before = lists.map(idsOf);
       let point = from;

@@ -3,7 +3,7 @@ import * as core from './core.js';
 import * as sources from './sources.js';
 import * as charts from './charts.js';
 import { app, appOf, applyFeeds, categoryName, categoryOptions, metricOf, metrics, put, save, scope, today } from './store.js';
-import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, options, pct, removeButton, showDialog, sortable, toast, withUnit } from './ui.js';
+import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, menuButton, options, pct, removeButton, showDialog, sortable, toast, withUnit } from './ui.js';
 
 // ---------- how a goal reads in words ----------
 
@@ -65,42 +65,45 @@ export function logButton(ix, goal, cls = 'btn primary') {
   if (goal.source && !kids.length) return h('a', { class: 'muted from', href: `#/goal/${goal.id}` }, appOf(goal));
   if (core.isMind(ix, goal)) return h('button', { class: cls, 'aria-label': `Check in: ${goal.title}`, onclick: () => checkIn(goal) }, 'Check in');
   const done = core.progressAt(ix, goal) >= 1;
-  if (goal.kind === 'done' && !kids.length) return h('button', { class: done ? 'btn' : cls, 'aria-label': `${done ? 'Not done yet' : 'Done'}: ${goal.title}`, onclick: () => toggleDone(goal) }, done ? 'Undo' : 'Done');
+  if (goal.kind === 'done' && !kids.length) return h('button', { class: done ? 'btn' : cls, 'aria-label': `${done ? 'Not done yet' : 'Done'}: ${goal.title}`, onclick: () => record(goal, () => toggleDone(goal)) }, done ? 'Undo' : 'Done');
   return h('button', { class: done ? 'btn' : cls, 'aria-label': `Log progress: ${goal.title}`, onclick: () => logDialog(goal) }, 'Log');
 }
 
 // ---------- logging ----------
 
-function record(goal, value, day, note) {
+// Saves an update, and returns what takes it back.
+export function addEntry(goal, value, day, note = '') {
+  const entry = put('entries', { goalId: goal.id, value, date: day, note });
+  save();
+  return () => {
+    put('entries', { ...entry, deleted: true });
+    save();
+  };
+}
+export const toggleDone = (goal) => addEntry(goal, core.currentValue(app.data, goal) ? 0 : 1, today());
+
+function record(goal, change) {
   const ix = core.index(app.data);
   let top = goal;
   while (top.parentId && ix.byId.get(top.parentId)) top = ix.byId.get(top.parentId);
   const before = core.progressAt(ix, top);
-  const entry = put('entries', { goalId: goal.id, value, date: day, note });
+  const undo = change();
   const after = core.progressAt(core.index(app.data), top);
-  save();
-  toast(before < 0.5 && after >= 0.5 && after < 1 ? `Halfway there: ${top.title}` : `Logged: ${goal.title}`, () => {
-    put('entries', { ...entry, deleted: true });
-    save();
-  });
+  toast(before < 0.5 && after >= 0.5 && after < 1 ? `Halfway there: ${top.title}` : `Logged: ${goal.title}`, undo);
 }
-export const toggleDone = (goal) => record(goal, core.currentValue(app.data, goal) ? 0 : 1, today(), '');
 
 // For a goal without a number: how it is going, in one tap, with a few words if they help.
-function checkIn(goal) {
-  const ix = core.index(app.data);
-  const last = ix.entries(goal.id).at(-1);
-  formDialog(goal.title, categoryName(goal.categoryId), [last && h('p', { class: 'muted' }, `Last time, ${date(last.date)}: ${core.FEELINGS[last.value]}.${last.note ? ` “${last.note}”` : ''}`),
+export function checkInFields(goal) {
+  const last = core.index(app.data).entries(goal.id).at(-1);
+  return [last && h('p', { class: 'muted' }, `Last time, ${date(last.date)}: ${core.FEELINGS[last.value]}.${last.note ? ` “${last.note}”` : ''}`),
     h('div', { class: 'field' }, h('span', {}, 'How has it been going?'), choice('value', Object.entries(core.FEELINGS), null)),
     field('Note (optional)', h('textarea', { name: 'note', rows: 3, maxlength: 500, placeholder: 'What helped, or what to try next' })),
-    field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() }))],
-  { save: 'Save check-in', onsave: (f) => {
-    if (!f.get('value')) return 'Choose how it has been going.';
-    const entry = put('entries', { goalId: goal.id, value: Number(f.get('value')), date: f.get('date'), note: f.get('note').trim() });
-    save();
-    toast(`Checked in: ${goal.title}`, () => { put('entries', { ...entry, deleted: true }); save(); });
-  } });
+    field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() }))];
 }
+const checkIn = (goal) => formDialog(goal.title, categoryName(goal.categoryId), checkInFields(goal), { save: 'Save check-in', onsave: (f) => {
+  if (!f.get('value')) return 'Choose how it has been going.';
+  toast(`Checked in: ${goal.title}`, addEntry(goal, Number(f.get('value')), f.get('date'), f.get('note').trim()));
+} });
 
 // One thing on a list. It can carry a detail, such as its language, and can stand for another goal.
 function itemDialog(list, item) {
@@ -127,6 +130,22 @@ function itemDialog(list, item) {
   });
 }
 
+// How much one press of + adds.
+export function stepOf(goal) {
+  const span = Math.abs(goal.target - (goal.start ?? 0));
+  return goal.rate ? (goal.rate.count >= 10 ? 5 : 1) : span <= 500 ? 1 : [1000, 500, 100, 50, 10, 5, 1].find((n) => n <= span / 60) ?? 1;
+}
+export function logFields(goal) {
+  const ix = core.index(app.data);
+  const total = goal.kind === 'total' || goal.kind === 'limit';
+  const step = stepOf(goal);
+  const input = h('input', { id: 'amount', name: 'value', type: 'number', step: 'any', inputmode: 'decimal', required: true, value: total ? ix.entries(goal.id).at(-1)?.value ?? (goal.rate?.per === 'day' ? goal.rate.count : step) : core.valueAt(ix, goal), 'aria-label': total ? `Add ${goal.unit}` : `Now at, ${goal.unit}` });
+  const bump = (n) => { input.value = Math.round((Number(input.value || 0) + n) * 100) / 100; };
+  return [h('p', { class: 'muted ask' }, total ? `How much to add${goal.unit ? `, in ${goal.unit}` : ''}?` : `Where are you now${goal.unit ? `, in ${goal.unit}` : ''}?`),
+    h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': 'Less', onclick: () => bump(-step) }, '−'), input, h('button', { type: 'button', 'aria-label': 'More', onclick: () => bump(step) }, '+')),
+    h('div', { class: 'pair' }, field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() })), field('Note (optional)', h('input', { name: 'note', maxlength: 200 })))];
+}
+
 export function logDialog(goal) {
   const ix = core.index(app.data);
   const kids = ix.kids(goal.id);
@@ -137,19 +156,9 @@ export function logDialog(goal) {
     return showDialog(goal.title, sub, top, h('h3', {}, 'Which sub-goal?'), h('ul', { class: 'rows' }, kids.map((k) => h('li', { class: 'partrow' },
       h('span', {}, h('strong', {}, k.title), h('small', {}, whereText(ix, k))), charts.bar(core.progressAt(ix, k), k.title), logButton(ix, k)))));
   }
-  const total = goal.kind === 'total' || goal.kind === 'limit';
-  const now = core.valueAt(ix, goal);
-  const span = Math.abs(goal.target - (goal.start ?? 0));
-  const step = goal.rate ? (goal.rate.count >= 10 ? 5 : 1) : span <= 500 ? 1 : [1000, 500, 100, 50, 10, 5, 1].find((n) => n <= span / 60) ?? 1;
-  const input = h('input', { id: 'amount', name: 'value', type: 'number', step: 'any', inputmode: 'decimal', required: true, value: total ? ix.entries(goal.id).at(-1)?.value ?? (goal.rate?.per === 'day' ? goal.rate.count : step) : now, 'aria-label': total ? `Add ${goal.unit}` : `Now at, ${goal.unit}` });
-  const bump = (n) => { input.value = Math.round((Number(input.value || 0) + n) * 100) / 100; };
-  formDialog(goal.title, sub, [top,
-    h('p', { class: 'muted ask' }, total ? `How much to add${goal.unit ? `, in ${goal.unit}` : ''}?` : `Where are you now${goal.unit ? `, in ${goal.unit}` : ''}?`),
-    h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': 'Less', onclick: () => bump(-step) }, '−'), input, h('button', { type: 'button', 'aria-label': 'More', onclick: () => bump(step) }, '+')),
-    h('div', { class: 'pair' }, field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() })), field('Note (optional)', h('input', { name: 'note', maxlength: 200 })))],
-  { save: 'Save progress', onsave: (f) => {
-    if (total && !Number(f.get('value'))) return 'Enter an amount.';
-    record(goal, Number(f.get('value')), f.get('date'), f.get('note').trim());
+  formDialog(goal.title, sub, [top, logFields(goal)], { save: 'Save progress', onsave: (f) => {
+    if (goal.kind !== 'level' && !Number(f.get('value'))) return 'Enter an amount.';
+    record(goal, () => addEntry(goal, Number(f.get('value')), f.get('date'), f.get('note').trim()));
   } });
 }
 
@@ -377,6 +386,42 @@ export function categoryDialog(category, parentId = category?.parentId ?? null) 
   });
 }
 
+// Moves a category up or down among those beside it.
+function moveCategory(c, step) {
+  const beside = core.categories(app.data).filter((x) => x.parentId === c.parentId);
+  const at = beside.findIndex((x) => x.id === c.id);
+  beside.splice(at + step, 0, ...beside.splice(at, 1));
+  beside.forEach((x, order) => { if (x.order !== order) put('categories', { ...x, order }); });
+  save();
+}
+export function categoryMenu(c) {
+  const beside = core.categories(app.data).filter((x) => x.parentId === c.parentId);
+  const at = beside.findIndex((x) => x.id === c.id);
+  return menuButton({ label: `Options for ${c.name}`, cls: 'icon', content: icon('more', 20), items: () => [
+    { label: 'Edit', run: () => categoryDialog(c) },
+    !c.parentId && { label: 'Add a subcategory', run: () => categoryDialog(null, c.id) },
+    at > 0 && { label: 'Move up', run: () => moveCategory(c, -1) },
+    at < beside.length - 1 && { label: 'Move down', run: () => moveCategory(c, 1) },
+    { label: 'Reorder all', run: () => showDialog('Reorder categories', 'Drag them, or use the arrow keys', categoryList()) },
+    { label: 'Delete', danger: true, run: () => {
+      put('categories', { ...c, deleted: true });
+      save();
+      toast(`Deleted: ${c.name}. Its goals are kept`, () => { put('categories', { ...c, deleted: false }); save(); });
+    } },
+  ] });
+}
+// The categories in a short list, to drag into order. A category takes its subcategories along.
+export function categoryList(more) {
+  const cats = core.categories(app.data);
+  const listOf = (parentId) => {
+    const list = h('ul', { class: 'cats' }, cats.filter((c) => c.parentId === parentId).map((c) => h('li', { 'data-id': c.id },
+      h('div', { class: 'catrow' }, grip(`Move ${c.name}. Drag it, or use the arrow keys.`), h('span', {}, c.name), more?.(c)), !parentId && cats.some((s) => s.parentId === c.id) && listOf(c.id))));
+    sortable([list], { handle: '.grip', ondrop: (_, ids) => { ids.forEach((id, order) => put('categories', { ...app.data.categories.find((c) => c.id === id), order })); save(); } });
+    return list;
+  };
+  return listOf(null);
+}
+
 // ---------- screens ----------
 
 const opened = new Set(); // goals whose parts are unfolded
@@ -423,8 +468,7 @@ export function goalsScreen() {
     const own = all.filter((g) => g.categoryId === c.id);
     const subs = cats.filter((s) => s.parentId === c.id);
     return h('section', { class: c.parentId ? 'subcategory' : null }, h('div', { class: 'cathead' }, h(c.parentId ? 'h3' : 'h2', {}, c.name),
-      !c.parentId && h('button', { class: 'btn quiet', 'aria-label': `Add a subcategory to ${c.name}`, onclick: () => categoryDialog(null, c.id) }, 'Add subcategory'),
-      h('button', { class: 'btn quiet', 'aria-label': `Edit ${c.name}`, onclick: () => categoryDialog(c) }, 'Edit'),
+      categoryMenu(c),
       h('button', { class: 'icon plus', 'aria-label': `Add a goal to ${c.name}`, title: `Add a goal to ${c.name}`, onclick: () => goalDialog(null, null, c.id) }, icon('plus', 18))),
     (own.length > 0 || !subs.length) && listOf(c.id, own), subs.map(section));
   };

@@ -146,7 +146,6 @@ test('goals to keep in mind have no progress and change no average', () => {
   const first = new Set(['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-02-01'].map((day) => c.mindful(three, three.goals, day)[0].id));
   assert.equal(first.size, 5);
   assert.ok(!c.blocks(d, 2027).some((b) => b.of === 'goal:m'));
-  assert.ok(c.blocks(d, 2027).some((b) => b.of === 'mind'));
 });
 
 test('a list counts finished items against its target, and an item can stand for another goal', () => {

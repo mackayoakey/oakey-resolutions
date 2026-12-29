@@ -96,32 +96,36 @@ export function heatmap(ix, goals, year, onday) {
   return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, block(days.slice(0, half)), block(days.slice(half)));
 }
 
-// Every goal as a ring on one dial, with today as the dotted line.
+// A short row of columns: [{ v, name, tip, now }], where the highest fills the height.
+export function columns(list, label) {
+  const top = Math.max(...list.map((c) => c.v ?? 0)) || 1;
+  return h('div', { class: 'months', role: 'img', 'aria-label': `${label}: ${list.filter((c) => c.v).map((c) => c.tip).join(', ') || 'nothing yet'}` },
+    h('div', { class: 'plot' }, list.map((c) => h('span', { class: `col${c.now ? ' now' : ''}`, 'data-tip': c.v == null ? null : c.tip }, h('i', { css: { height: `${c.v == null ? 0 : Math.max(3, (c.v / top) * 100)}%` } })))),
+    h('div', { class: 'names', 'aria-hidden': 'true' }, list.map((c) => h('span', {}, c.name))));
+}
+
+// A ring for each thing, a category or a goal, on one dial with today as the dotted line. items: [{ id, title, p }].
 export const HUES = ['#e0b95c', '#7fb0e6', '#e58d73', '#d794bd', '#7fc49c', '#b3a4e8', '#d3cf73', '#77c7c9'];
-export function orbit(ix, goals, chosen, onpick) {
-  const all = core.categories(app.data);
-  const cats = all.filter((c) => !c.parentId).map((c) => c.id);
-  const main = new Map(all.map((c) => [c.id, c.parentId ?? c.id]));
-  const hue = (g) => (main.has(g.categoryId) ? HUES[cats.indexOf(main.get(g.categoryId)) % HUES.length] : '#c9c9c0');
-  const gap = Math.min(27, 215 / Math.max(1, goals.length - 1));
+export const hue = (i) => HUES[i] ?? '#c9c9c0';
+export function orbit(items, chosen, onpick) {
+  const gap = Math.min(27, 215 / Math.max(1, items.length - 1));
   const at = (r, turn) => [360 + r * Math.cos((turn - 0.25) * 2 * Math.PI), 360 + r * Math.sin((turn - 0.25) * 2 * Math.PI)];
-  const now = core.expected({ year: goals[0]?.year ?? app.year }, today());
-  const [x1, y1] = at(330 - gap * (goals.length - 1) - 14, now);
+  const now = core.expected({ year: app.year }, today());
+  const [x1, y1] = at(330 - gap * (items.length - 1) - 14, now);
   const [x2, y2] = at(352, now);
-  const rings = goals.map((g, i) => {
+  const rings = items.map(({ id, title, p }, i) => {
     const r = 330 - i * gap;
-    const p = core.progressAt(ix, g);
     const [x, y] = at(r, p);
-    const on = g.id === chosen;
+    const on = id === chosen;
     const w = Math.max(3, gap * (on ? 0.55 : 0.33));
-    return { ring: s('g', { class: `ring${on ? ' on' : ''}`, 'data-tip': `${g.title}: ${pct(p)}`, onclick: () => onpick(g.id) },
+    return { ring: s('g', { class: `ring${on ? ' on' : ''}`, 'data-tip': `${title}: ${pct(p)}`, onclick: () => onpick(id) },
       s('circle', { class: 'track', cx: 360, cy: 360, r }), s('circle', { class: 'touch', cx: 360, cy: 360, r, 'stroke-width': gap }),
-      p > 0 && s('circle', { cx: 360, cy: 360, r, fill: 'none', stroke: hue(g), 'stroke-width': w, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': `${Math.min(99.99, p * 100)} 100`, transform: 'rotate(-90 360 360)' })),
-    dot: s('circle', { class: 'planet', cx: x, cy: y, r: w * 0.62 + 3, fill: hue(g) }) };
+      p > 0 && s('circle', { cx: 360, cy: 360, r, fill: 'none', stroke: hue(i), 'stroke-width': w, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': `${Math.min(99.99, p * 100)} 100`, transform: 'rotate(-90 360 360)' })),
+    dot: s('circle', { class: 'planet', cx: x, cy: y, r: w * 0.62 + 3, fill: hue(i) }) };
   });
   const ticks = Array.from({ length: 12 }, (_, i) => { const [a, b] = at(345, i / 12); const [c, d] = at(354, i / 12); return s('line', { x1: a, y1: b, x2: c, y2: d }); });
-  return { hue, el: s('svg', { class: 'orbit', viewBox: '0 0 720 720', role: 'img', 'aria-label': 'A ring for each goal, filled as far as it has come' },
-    s('circle', { class: 'disc', cx: 360, cy: 360, r: 345 }), rings.map((r) => r.ring), now > 0 && s('path', { class: 'now', d: `M${x1} ${y1}L${x2} ${y2}` }), rings.map((r) => r.dot), ticks) };
+  return s('svg', { class: 'orbit', viewBox: '0 0 720 720', role: 'img', 'aria-label': `Rings filled as far as each has come: ${items.map((x) => `${x.title} ${pct(x.p)}`).join(', ')}` },
+    s('circle', { class: 'disc', cx: 360, cy: 360, r: 345 }), rings.map((r) => r.ring), now > 0 && s('path', { class: 'now', d: `M${x1} ${y1}L${x2} ${y2}` }), rings.map((r) => r.dot), ticks);
 }
 
 export const big = (goal, all, value) => (all ? amount(all.now, all.unit) : goal.kind === 'done' ? pct(value) : amount(value, goal.unit));

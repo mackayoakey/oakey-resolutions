@@ -1,37 +1,35 @@
-// settings.js: Ideas, the general settings, sync and connected apps, and devices.
+// settings.js: the general settings, sync and connected apps, devices, and Ideas.
 import * as core from './core.js';
 import * as sources from './sources.js';
 import * as access from './access.js';
 import { checkRepo } from './github.js';
-import { categoryDialog } from './goals.js';
+import { categoryList, categoryMenu } from './goals.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
 import { VERSION, VERSIONS } from './versions.js';
 import { $, choice, closeDialog, date, field, formDialog, grip, h, icon, moment, num, removeButton, showDialog, sortable, toast } from './ui.js';
 
-const PAGES = { ideas: 'Ideas', general: 'General', sync: 'Sync', devices: 'Devices' };
+const PAGES = { general: 'General', sync: 'Sync', devices: 'Devices', ideas: 'Ideas' };
 const card = (title, ...body) => h('section', { class: 'card' }, h('h2', {}, title), body);
 
 export function settingsScreen(page) {
-  const at = PAGES[page] ? page : 'ideas';
+  const at = PAGES[page] ? page : 'general';
   return [h('nav', { class: 'chips', 'aria-label': 'Settings' }, Object.entries(PAGES).map(([id, name]) => h('a', { href: `#/settings/${id}`, 'aria-current': id === at ? 'page' : null }, name))),
     { ideas: ideasPage, general: generalPage, sync: syncPage, devices: devicesPage }[at]()];
 }
 
 // ---------- Ideas ----------
 
-const draft = { text: '', kind: 'new' }; // Kept while the app is open, so leaving the page loses nothing.
-const kinds = Object.entries(core.IDEA_KINDS);
+const draft = { text: '' }; // Kept while the app is open, so leaving the page loses nothing.
 const WHEN = { sooner: 'Sooner', later: 'Later' };
 
 function ideasPage() {
-  const open = core.ideas(app.data, 'sooner').length + core.ideas(app.data, 'later').length;
   const sent = core.ideas(app.data, 'sent');
   const text = h('textarea', { id: 'idea', rows: 3, maxlength: 4000, value: draft.text, placeholder: 'What should this app do better?', 'aria-label': 'New idea', oninput: (e) => { draft.text = e.target.value; } });
   const add = (when) => {
     if (!draft.text.trim()) return text.focus();
     // New ideas go on top, where they can be seen.
     const order = Math.min(0, ...core.ideas(app.data, when).map((i) => i.order)) - 1;
-    put('ideas', { text: draft.text.trim(), kind: draft.kind, when, order });
+    put('ideas', { text: draft.text.trim(), when, order });
     draft.text = '';
     save();
     $('idea').focus();
@@ -46,13 +44,10 @@ function ideasPage() {
     save();
   } });
   return [
-    h('section', { class: 'card compose' }, text, h('div', { class: 'between wrap' }, choice('kind', kinds, draft.kind, (k) => { draft.kind = k; }),
-      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => add('later') }, 'Save for later'), h('button', { class: 'btn primary', onclick: () => add('sooner') }, 'Add to Sooner')))),
-    h('div', { class: 'between head' }, h('p', { class: 'muted' }, open ? `${open} ${open === 1 ? 'idea' : 'ideas'} waiting` : 'Ideas you add wait here until you copy them out.'),
-      open > 0 && h('button', { class: 'btn primary', onclick: () => copyDialog() }, 'Copy for Claude')),
-    h('div', { class: 'grid2 tight' }, lists.map((list, i) => h('section', { class: 'card' }, h('h2', { class: 'between' }, Object.values(WHEN)[i], h('span', { class: 'muted' }, list.children.length)),
-      list))),
-    sent.length > 0 && h('details', { class: 'card' }, h('summary', {}, `Done or sent (${sent.length})`), h('ul', { class: 'rows' }, sent.sort((a, b) => b.sentAt - a.sentAt).map((i) => h('li', { class: 'between' },
+    h('section', { class: 'card compose' }, text,
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => add('sooner') }, 'Add to Sooner'), h('button', { class: 'btn', onclick: () => add('later') }, 'Save for later'))),
+    h('div', { class: 'grid2 tight' }, lists.map((list, i) => h('section', { class: 'card' }, h('div', { class: 'ideahead' }, h('h2', {}, Object.values(WHEN)[i], ' ', h('span', { class: 'muted' }, list.children.length)), list.children.length > 0 && listButtons(list.dataset.when)), list))),
+    sent.length > 0 && h('details', { class: 'card' }, h('summary', {}, `Done (${sent.length})`), h('ul', { class: 'rows' }, sent.sort((a, b) => b.sentAt - a.sentAt).map((i) => h('li', { class: 'between' },
       h('span', { class: 'prewrap' }, i.text, h('small', {}, date(core.toISO(new Date(i.sentAt))))),
       h('button', { class: 'btn quiet', 'aria-label': `Bring back: ${i.text.slice(0, 40)}`, onclick: () => { put('ideas', { ...i, sentAt: null }); save(); } }, 'Bring back'))))),
   ];
@@ -62,62 +57,46 @@ const ideaRow = (i) => {
   const short = i.text.slice(0, 40);
   const other = i.when === 'sooner' ? 'later' : 'sooner';
   return h('li', { 'data-id': i.id }, grip(`Move “${short}”. Drag it, or use the arrow keys.`),
-    h('button', { class: 'idea', 'aria-label': `Edit: ${short}`, onclick: () => ideaDialog(i) }, h('span', { class: `tag ${i.kind}` }, core.IDEA_KINDS[i.kind]), h('span', { class: 'prewrap' }, i.text)),
+    h('button', { class: 'idea', 'aria-label': `Edit: ${short}`, onclick: () => ideaDialog(i) }, h('span', { class: 'prewrap' }, i.text)),
     h('button', { class: 'btn quiet', 'aria-label': `Move to ${WHEN[other]}: ${short}`, onclick: () => { put('ideas', { ...i, when: other, order: Math.min(0, ...core.ideas(app.data, other).map((x) => x.order)) - 1 }); save(); } }, WHEN[other]),
-    h('button', { class: 'icon', 'aria-label': `Done: ${short}`, onclick: () => { put('ideas', { ...i, sentAt: Date.now() }); save(); toast('Moved to Done or sent', () => { put('ideas', { ...i, sentAt: null }); save(); }); } }, icon('check', 18)));
+    h('button', { class: 'icon', 'aria-label': `Done: ${short}`, onclick: () => { put('ideas', { ...i, sentAt: Date.now() }); save(); toast('Moved to Done', () => { put('ideas', { ...i, sentAt: null }); save(); }); } }, icon('check', 18)));
 };
 
 const ideaDialog = (i) => formDialog('Edit idea', `Added ${date(core.toISO(new Date(i.createdAt)))}`, [
   field('Idea', h('textarea', { name: 'text', rows: 6, maxlength: 4000, required: true, value: i.text })),
-  h('div', { class: 'field' }, h('span', {}, 'What kind'), choice('kind', kinds, i.kind)),
   h('div', { class: 'field' }, h('span', {}, 'When'), choice('when', Object.entries(WHEN), i.when))],
 { save: 'Save idea',
   extra: removeButton('Delete', 'Delete this idea?', () => { put('ideas', { ...i, deleted: true }); closeDialog(); save(); toast('Idea deleted', () => { put('ideas', { ...i, deleted: false }); save(); }); }),
   onsave: (f) => {
     if (!f.get('text').trim()) return 'Write the idea first.';
-    put('ideas', { ...i, text: f.get('text').trim(), kind: f.get('kind'), when: f.get('when') });
+    put('ideas', { ...i, text: f.get('text').trim(), when: f.get('when') });
     save();
   } });
 
-function copyDialog() {
-  const groups = Object.entries(WHEN).map(([when, name]) => [when, name, core.ideas(app.data, when)]).filter(([, , list]) => list.length);
-  let which = groups[0][0];
-  const text = h('textarea', { class: 'copytext', rows: 12, readonly: true, 'aria-label': 'The text that will be copied' });
-  const foot = h('div', { class: 'actions' });
-  const chosen = () => groups.filter(([when]) => which === 'all' || when === which);
-  const draw = () => {
-    text.value = core.ideasText(chosen().map(([, name, list]) => [name, list]), { version: VERSION, date: date(today(), { year: 'numeric' }) });
-    foot.replaceChildren(h('button', { class: 'btn primary big', onclick: copy }, 'Copy'));
-  };
-  const copy = async () => {
+// One press copies the whole Sooner list. Deleting a list takes a second press, and can be undone.
+function listButtons(when) {
+  const list = core.ideas(app.data, when);
+  return [when === 'sooner' && h('button', { class: 'btn primary', onclick: async () => {
+    const text = core.ideasText([[WHEN[when], list]], { version: VERSION, date: date(today(), { year: 'numeric' }) });
     try {
-      await navigator.clipboard.writeText(text.value);
+      await navigator.clipboard.writeText(text);
+      toast(`Copied ${list.length} ${list.length === 1 ? 'idea' : 'ideas'}. Paste into Claude`);
     } catch {
-      text.select();
-      document.execCommand('copy');
+      toast('This browser did not allow copying');
     }
-    const list = chosen().flatMap(([, , l]) => l);
-    foot.replaceChildren(h('p', { role: 'status' }, h('strong', {}, 'Copied.'), ' Paste it into Claude.'),
-      h('button', { class: 'btn primary big', onclick: () => {
-        const at = Date.now();
-        for (const i of list) put('ideas', { ...i, sentAt: at });
-        closeDialog();
-        save();
-        toast(`${list.length} moved to Done or sent`, () => { for (const i of list) put('ideas', { ...i, sentAt: null }); save(); });
-      } }, `Clear ${list.length === 1 ? 'it' : `these ${list.length}`} from my list`), h('button', { class: 'btn big', onclick: closeDialog }, 'Keep them'));
-  };
-  draw();
-  showDialog('Copy for Claude', null, groups.length > 1 && choice('which', [...groups.map(([when, name, list]) => [when, `${name} (${list.length})`]), ['all', 'Both']], which, (v) => { which = v; draw(); }), text, foot);
+  } }, 'Copy for Claude'),
+  removeButton('Delete all', list.length === 1 ? 'Delete it?' : `Delete all ${list.length}?`, () => {
+    for (const i of list) put('ideas', { ...i, deleted: true });
+    save();
+    toast(`Deleted ${list.length} ${list.length === 1 ? 'idea' : 'ideas'}`, () => { for (const i of list) put('ideas', i); save(); });
+  })];
 }
 
 // ---------- General ----------
 
 export function categoryEditor() {
   const input = h('input', { id: 'newcat', maxlength: 40, placeholder: 'New category', 'aria-label': 'New category' });
-  const list = h('ul', { class: 'cats' }, core.categories(app.data).map((c) => h('li', { 'data-id': c.id, class: c.parentId ? 'sub' : null }, grip(`Move ${c.name}. Drag it, or use the arrow keys.`), h('span', {}, c.name),
-    h('button', { type: 'button', class: 'btn quiet', 'aria-label': `Edit ${c.name}`, onclick: () => categoryDialog(c) }, 'Edit'))));
-  sortable([list], { handle: '.grip', ondrop: (_, ids) => { ids.forEach((id, order) => put('categories', { ...app.data.categories.find((c) => c.id === id), order })); save(); } });
-  return [list, h('form', { class: 'row addcat', onsubmit: (e) => {
+  return [categoryList(categoryMenu), h('form', { class: 'row addcat', onsubmit: (e) => {
     e.preventDefault();
     const name = input.value.trim();
     if (!name) return;
@@ -146,6 +125,7 @@ function generalPage() {
     card('Appearance', choice('look', [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']], window.look.get(), (v) => window.look.set(v)), h('p', { class: 'muted' }, 'Each device keeps its own choice.')),
     card('Offline', ready, h('p', { class: 'muted' }, 'Changes you make offline are kept here, and sync the next time you open the app with a connection.')),
     card('Categories', categoryEditor()),
+    h('section', { class: 'card keyscard' }, h('h2', {}, 'Keyboard shortcuts'), shortcuts()),
     card('Backup', h('p', { class: 'muted' }, 'Save a copy of everything as a file. Restoring one brings back what is missing here, and changes nothing else.'), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => {
       // The passcode check stays out of a file that may be passed around.
       const data = { ...app.data, settings: app.data.settings.filter((x) => x.id !== 'lock') };
@@ -157,6 +137,10 @@ function generalPage() {
     card(`Version ${VERSION}`, h('p', { class: 'muted' }, 'New versions install themselves the next time you open the app online.'), h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: versionHistory }, 'Version history'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check for updates'))));
 }
+
+const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['S', 'Settings'], ['U', 'Update goals'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Choose the year'], ['1 to 9', 'Show one category'], ['0', 'Show all of them'], ['Arrows', 'Move the tile, goal or category whose dots are selected'], ['Esc', 'Close a window or menu'], ['?', 'Show this list']];
+const shortcuts = () => h('dl', { class: 'keys' }, SHORTCUTS.map(([key, what]) => h('div', {}, h('dt', {}, h('kbd', {}, key)), h('dd', {}, what))));
+export const shortcutsDialog = () => showDialog('Keyboard shortcuts', null, shortcuts());
 
 const versionHistory = () => showDialog('Version history', `${VERSIONS.length} versions`, h('ul', { class: 'rows' }, VERSIONS.map((v) => h('li', {}, h('div', { class: 'between' }, h('strong', {}, v.version, v.version === VERSION && h('span', { class: 'tag' }, 'Installed')), h('small', {}, date(v.date, { year: 'numeric' }))),
   h('ul', { class: 'dotted' }, v.changes.map((c) => h('li', {}, c)))))));

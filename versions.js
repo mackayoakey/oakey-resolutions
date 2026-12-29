@@ -1,6 +1,16 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.6.0', date: '2026-12-29', changes: [
+    'Update any goal from one window: press Update, find the goal, and change it right there',
+    'A new board about the whole year: where your goals stand, the last 7 days, every category, and progress each month. Tiles for single goals are only there if you add them',
+    'Orbit fits on one page. Press a category to see what is inside it',
+    'Each category in Goals has a ⋯ menu to edit, move, or delete it, and to reorder them all',
+    'The month table in Charts is grouped by category, and each category unfolds into its goals',
+    'Keyboard shortcuts for every tab and more. Settings lists them, and so does pressing ?',
+    'Ideas: one press copies the Sooner list, each list has Delete all, and ideas no longer have a type',
+    'The year menu has its own look, and Settings opens on General with Ideas last',
+  ] },
   { version: '1.5.0', date: '2026-12-29', changes: [
     'No more sign-in. Paste your token once on each device, and after that it only asks for your passcode',
     'Only devices with “Mackay” in their name are let in',

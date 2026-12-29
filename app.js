@@ -5,9 +5,10 @@ import { celebrate } from './celebrate.js';
 import * as core from './core.js';
 import { gate } from './gate.js';
 import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js';
-import { categoryEditor, notice, settingsScreen } from './settings.js';
+import { categoryEditor, notice, settingsScreen, shortcutsDialog } from './settings.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
-import { $, date, drag, h, icon, options, pct } from './ui.js';
+import { $, date, drag, h, icon, menuButton, menuIsOpen, pct } from './ui.js';
+import { updateDialog } from './update.js';
 
 const NAV = { board: 'Board', goals: 'Goals', charts: 'Charts', orbit: 'Orbit', settings: 'Settings' };
 let asked = !app.cfg; // whether a first sync was tried since opening
@@ -26,11 +27,12 @@ function onboarding() {
 }
 
 function yearPicker() {
-  const used = core.alive(app.data.goals).map((g) => g.year);
+  const used = core.alive(app.data.goals).filter((g) => !g.parentId).map((g) => g.year);
   const first = Math.min(core.FIRST_YEAR, ...used); // An older year is only there if it has goals.
   const last = Math.max(core.FIRST_YEAR, new Date().getFullYear(), ...used) + 2;
-  const years = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  return h('select', { class: 'year', 'aria-label': 'Year', onchange: (e) => { app.year = Number(e.target.value); e.target.blur(); draw(); } }, options(years.map((y) => [y, String(y)]), app.year));
+  const count = (year) => { const n = used.filter((y) => y === year).length; return n ? `${n} ${n === 1 ? 'goal' : 'goals'}` : 'Empty'; };
+  return menuButton({ label: `Year: ${app.year}`, cls: 'btn white year', content: [String(app.year), icon('down', 16)],
+    items: () => Array.from({ length: last - first + 1 }, (_, i) => first + i).map((y) => ({ label: String(y), note: count(y), checked: y === app.year, run: () => { app.year = y; draw(); } })) });
 }
 
 function filters(cls) {
@@ -51,20 +53,20 @@ function page() {
   const board = tab === 'board' && core.hasBoard(app.data, app.year);
   const menu = filter && filters('cats2');
   const side = h('aside', {}, h('strong', { class: 'brand' }, 'Resolutions'),
-    h('nav', { id: 'tabs', 'aria-label': 'Main' }, Object.entries(NAV).map(([id, name]) => h('a', { href: `#/${id === 'board' ? '' : id}`, 'aria-current': id === tab ? 'page' : null }, icon(id), h('span', {}, name)))),
+    h('nav', { id: 'tabs', 'aria-label': 'Main' }, Object.entries(NAV).map(([id, name]) => h('a', { href: `#/${id === 'board' ? '' : id}`, 'aria-current': id === tab ? 'page' : null, title: `${name} (${name[0]})` }, icon(id), h('span', {}, name)))),
     filter && menu && [h('h2', {}, 'Categories'), menu],
     h('p', { class: 'muted syncline', 'data-status': true }, app.status));
   const screens = { board: boardScreen, goals: goalsScreen, charts: chartsScreen, orbit: () => orbitScreen(draw), settings: () => settingsScreen(more) };
   return [side, h('main', {},
     !goal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
       tab === 'goals' && h('button', { class: 'btn white addblock', onclick: () => categoryDialog() }, 'New category'),
-      board && h('button', { class: 'btn white addblock', onclick: () => blockDialog() }, 'Add a block'),
-      h('button', { class: 'btn primary newgoal', 'aria-label': 'New goal', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal'))]),
+      h('button', { class: 'btn white newgoal', 'aria-label': 'New goal', title: 'New goal (N)', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal')),
+      scope().all.length > 0 && h('button', { class: 'btn primary', 'aria-label': 'Update goals', title: 'Update goals (U)', onclick: () => updateDialog() }, 'Update')]),
     h('div', { 'data-notice': true }),
     filter && filters('chips phone'),
     goal ? goalScreen(goal) : screens[tab](),
     tab === 'goals' && !goal && h('button', { class: 'addmore', onclick: () => categoryDialog() }, 'New category'),
-    board && h('button', { class: 'addmore', onclick: () => blockDialog() }, 'Add a block'), board && autoButton())];
+    board && h('div', { class: 'row under' }, h('button', { class: 'btn quiet', onclick: () => blockDialog() }, 'Add a block'), autoButton()))];
 }
 
 function draw() {
@@ -93,7 +95,7 @@ function draw() {
 // Changes from a sync wait while the person is typing, dragging, or in a dialog.
 let waiting = false;
 const typing = () => { const el = document.activeElement; return el?.matches?.('input:not([type=radio]), textarea, select') && Boolean(el.closest('#app') && el.value); };
-const busy = () => drag.active || $('dialog').open || $('cheer').open || typing();
+const busy = () => drag.active || menuIsOpen() || $('dialog').open || $('cheer').open || typing();
 on.change = (quiet) => {
   if ($('dialog').open || (quiet && busy())) waiting = true;
   else draw();
@@ -108,6 +110,21 @@ $('dialog').addEventListener('close', catchUp);
 $('cheer').addEventListener('close', () => { draw(); catchUp(); });
 document.addEventListener('focusout', catchUp);
 document.addEventListener('pointerup', () => setTimeout(catchUp, 50));
+
+// Shortcuts work when nothing is being typed and no window is open. Settings lists them.
+const go = (hash) => () => { location.hash = hash; };
+const KEYS = { b: go('#/'), g: go('#/goals'), c: go('#/charts'), o: go('#/orbit'), s: go('#/settings'), u: () => scope().all.length && updateDialog(), n: () => goalDialog(), i: () => { location.hash = '#/settings/ideas'; setTimeout(() => $('idea')?.focus()); }, y: () => document.querySelector('.year')?.click(), '?': () => shortcutsDialog() };
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented || $('dialog').open || $('cheer').open || menuIsOpen() || document.body.classList.contains('closed') || e.target.closest?.('input, textarea, select')) return;
+  const key = e.key.toLowerCase();
+  if (KEYS[key]) {
+    e.preventDefault();
+    return KEYS[key]();
+  }
+  // 1 to 9 choose a category, and 0 shows them all.
+  const cats = scope().cats.filter((c) => !c.parentId && scope().inside(c.id).length);
+  if (/^\d$/.test(key) && place().tab !== 'settings' && (key === '0' || cats[key - 1])) { app.category = key === '0' ? null : cats[key - 1].id; draw(); }
+});
 
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
 
