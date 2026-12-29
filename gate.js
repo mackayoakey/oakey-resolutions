@@ -21,8 +21,8 @@ export function gate(asked, redraw) {
     }
     if (!lock && !app.cfg && !app.data.onboarded && !state.fresh) {
       if (state.connect) return screen('Connect to your goals', connectForm(() => set({ connect: false })), link('Back', () => set({ connect: false })));
-      return screen('Welcome to Resolutions', h('button', { class: 'btn primary big', onclick: () => set({ connect: true }) }, 'Connect to my goals'), h('button', { class: 'btn big', onclick: () => set({ fresh: true }) }, 'Start new on this device'),
-        h('p', { class: 'muted' }, 'If you use Resolutions on another device, connect to bring everything here. You need your access token.'));
+      return screen('Welcome to Resolutions', h('button', { class: 'btn primary big', onclick: () => set({ connect: true }) }, 'Connect to my goals'), h('p', { class: 'muted' }, 'Shares your goals between your devices. You need your access token.'),
+        h('button', { class: 'btn big', onclick: () => set({ fresh: true }) }, 'Use only on this device'), h('p', { class: 'muted' }, 'Your other devices won’t see what you add here. You can connect later, and nothing is lost.'));
     }
     return create(set);
   }
