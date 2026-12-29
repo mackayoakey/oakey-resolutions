@@ -12,6 +12,13 @@ export function scale(p, due, label) {
   return h('div', { class: 'scale', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) },
     h('i', { css: { width: `${p * 100}%` } }), due != null && h('b', { css: { left: `${clamp(due) * 100}%` }, 'data-tip': `An even pace: ${pct(due)}` }));
 }
+// Twelve months of check-ins. A darker square is a better month.
+export function feelings(ix, goal, { names } = {}) {
+  const by = Array.from({ length: 12 }, (_, i) => ix.entries(goal.id).filter((e) => e.date.startsWith(`${goal.year}-${String(i + 1).padStart(2, '0')}`)).map((e) => e.value));
+  const says = by.map((list, i) => (list.length ? `${MONTHS[i]}: ${core.FEELINGS[Math.round(list.reduce((a, b) => a + b, 0) / list.length)]}` : null));
+  return h('div', { class: 'feelings', role: 'img', 'aria-label': `${goal.title}. ${says.filter(Boolean).join(', ') || 'No check-ins yet'}` },
+    by.map((list, i) => h('span', {}, h('i', { class: list.length ? `l${Math.round(list.reduce((a, b) => a + b, 0) / list.length)}` : '', 'data-tip': says[i] }), names && h('small', {}, MONTHS[i][0]))));
+}
 export const bar = (p, label) => h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) }, h('i', { css: { width: `${p * 100}%` } }));
 
 // Progress through the year against an even pace.

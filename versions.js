@@ -1,6 +1,13 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.4.0', date: '2026-12-29', changes: [
+    'Goals to keep in mind: no number, just a quick check-in. The board brings them back through the year',
+    'List goals, such as 12 books: add them as you go, with a language for each, and let one count when another goal is done',
+    'Goals can follow bests beaten, a 10K or half-marathon run, and hours of comprehension, conversation and other activities',
+    'With only a few things to do, such as 4 visits, a goal is not behind until a whole one is due',
+    'Long lists of goals fold up by category on the board',
+  ] },
   { version: '1.3.0', date: '2026-12-29', changes: [
     'The Goals tab makes categories and subcategories, with a plus on each to add a goal there',
     'A new goal window that fits any goal: a total, something regular, a level, a limit, or something to finish',

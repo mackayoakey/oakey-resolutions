@@ -2,7 +2,7 @@
 
 export const DATA_VERSION = 1;
 
-// What the goal window offers. A goal is saved as one of four kinds: total, level, limit or done. "regular" is a total whose
+// What the goal window offers. A goal is saved as one of these kinds. "regular" is a total whose
 // target comes from a rate: goal.rate = { count: 3, per: 'week' }. A limit can have a rate too.
 export const TYPES = {
   total: { label: 'Reach a total', hint: 'Like 24 books or 500 miles. Each update adds to it.' },
@@ -10,7 +10,12 @@ export const TYPES = {
   level: { label: 'Get to a level', hint: 'Like a weight, a score or a time. Each update is where you are now.' },
   limit: { label: 'Stay under a limit', hint: 'Like eating out for $200 a month at most. Each update uses some of it.' },
   done: { label: 'Finish it', hint: 'Something to complete, all at once or in steps.' },
+  // Its items are sub-goals of kind done. They can be chosen later, so there may be fewer of them than the target.
+  list: { label: 'Finish a list', hint: 'Like 12 books, chosen as you go. Each one gets its own line to check off.' },
+  // Never a percentage: it is left out of every average and pace. Check-ins are entries with a value from 1 to 4.
+  mind: { label: 'Keep it in mind', hint: 'For what a number cannot measure. The board brings it back through the year, and you say how it is going.' },
 };
+export const FEELINGS = { 1: 'Slipping', 2: 'Okay', 3: 'Good', 4: 'Great' };
 export const typeOf = (goal) => (goal.kind === 'total' && goal.rate ? 'regular' : goal.kind);
 
 // Every list is joined item by item when two devices sync. Older files may lack the later ones.
@@ -90,6 +95,7 @@ export function valueAt(ix, goal, day = '9999') {
 // Parts that count the same thing (all in chapters, say) add up to one number for the whole goal: { start, now, target, unit }.
 export function rollup(ix, goal, day) {
   const kids = ix.kids(goal.id);
+  if (goal.kind === 'list') return { start: 0, target: goal.target, unit: goal.unit, now: Math.min(goal.target, kids.filter((k) => progressAt(ix, k, day) >= 1).length) };
   if (!kids.length) {
     if (goal.kind !== 'total' || !goal.unit) return null;
     const start = goal.start ?? 0;
@@ -104,8 +110,11 @@ export function rollup(ix, goal, day) {
 // 0 to 1. A goal with parts follows its parts, and its own updates are not counted: parts with the same unit count
 // by size, and any others count the same as each other.
 export function progressAt(ix, goal, day) {
-  const kids = ix.kids(goal.id);
-  if (kids.length) {
+  // An item on a list can stand for another goal, and is done when that one is.
+  if (goal.follows && ix.byId.has(goal.follows)) return progressAt(ix, ix.byId.get(goal.follows), day);
+  const kids = measured(ix, ix.kids(goal.id));
+  if (goal.kind === 'mind' && !kids.length) return 0;
+  if (kids.length || goal.kind === 'list') {
     const all = rollup(ix, goal, day);
     return all && all.target > all.start ? clamp((all.now - all.start) / (all.target - all.start)) : average(kids.map((k) => progressAt(ix, k, day)));
   }
@@ -124,6 +133,10 @@ export function progressAt(ix, goal, day) {
   return clamp((now - start) / (goal.target - start));
 }
 
+// Goals that have a progress at all: everything but the ones to keep in mind.
+export const isMind = (ix, goal) => goal.kind === 'mind' && !ix.kids(goal.id).length;
+export const measured = (ix, goals) => goals.filter((g) => !isMind(ix, g));
+
 const average = (nums) => (nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0);
 
 // How much of the goal's own time has passed, 0 to 1. Compare with progress() to see the pace.
@@ -137,7 +150,8 @@ export function expected(goal, today) {
 // How far along an even pace would be. Something that is only done or not done is expected on its last day, not bit by bit.
 // Steps that share their goal's last day are the exception: finishing one now and then is an even pace.
 export function dueAt(ix, goal, day) {
-  const kids = ix.kids(goal.id);
+  if (isMind(ix, goal)) return 0;
+  const kids = goal.kind === 'list' ? [] : measured(ix, ix.kids(goal.id));
   if (!kids.length) return goal.kind === 'done' ? (expected(goal, day) >= 1 ? 1 : 0) : expected(goal, day);
   const all = kids.map((k) => rollup(ix, k, day));
   const weights = rollup(ix, goal, day) ? all.map((r) => r.target - r.start) : kids.map(() => 1);
@@ -146,6 +160,8 @@ export function dueAt(ix, goal, day) {
 }
 const lastDay = (g) => g.due ?? `${g.year}-12-31`;
 const isStep = (ix, g) => g.kind === 'done' && !ix.kids(g.id).length;
+// A few whole things, such as 4 trips or 12 books. Time, distance and the like come in parts, so they are not.
+const isFew = (g) => g.kind === 'list' || (g.kind === 'total' && Number.isInteger(g.target) && g.target - (g.start ?? 0) <= 12 && !/^([$€£%]|h(ou)?rs?\b|min|sec|mi(les?)?$|k(m|ilomet)|m(et|$)|lbs?$|kg)/i.test(g.unit ?? ''));
 
 export const currentValue = (data, goal) => valueAt(index(data), goal);
 export const progress = (data, goal) => progressAt(index(data), goal);
@@ -163,9 +179,10 @@ export function thisPeriod(ix, goal, day) {
 
 // How a goal is doing: its state, and how far it is from an even pace in its own unit (points when it has none).
 export function standing(ix, goal, today) {
+  if (isMind(ix, goal)) return { p: 0, e: 0, state: 'mind', gap: { by: 0, unit: null }, ahead: false, ended: false };
   const p = progressAt(ix, goal);
   const e = dueAt(ix, goal, today);
-  const kids = ix.kids(goal.id).length > 0;
+  const kids = ix.kids(goal.id).length > 0 || goal.kind === 'list';
   const passed = expected(goal, today);
   if (goal.kind === 'limit' && !kids) {
     const now = valueAt(ix, goal);
@@ -175,10 +192,11 @@ export function standing(ix, goal, today) {
     return { p, e, state, gap: { by: Math.abs(left), unit: goal.unit ?? '' }, ahead: left > 0, ended: passed >= 1, over };
   }
   const all = kids ? rollup(ix, goal) : goal;
-  // For a goal made of steps, less than one whole step either way is still an even pace.
-  const steps = kids && ix.kids(goal.id).every((k) => isStep(ix, k)) ? ix.kids(goal.id).length : 0;
+  // For a goal made of steps or a few whole things, less than one of them either way is still an even pace.
+  const few = (!kids || goal.kind === 'list') && isFew(goal);
+  const steps = few ? goal.target - (goal.start ?? 0) : kids && ix.kids(goal.id).every((k) => isStep(ix, k)) ? ix.kids(goal.id).length : 0;
   const span = goal.kind === 'done' && !kids ? null : all ? Math.abs(all.target - all.start) : null;
-  const gap = steps ? { by: Math.floor(Math.abs(p - e) * steps + 1e-9), unit: 'steps' } : span == null ? { by: Math.abs(p - e) * 100, unit: null } : { by: Math.abs(p - e) * span, unit: all.unit ?? '' };
+  const gap = steps ? { by: Math.floor(Math.abs(p - e) * steps + 1e-9), unit: few ? goal.unit ?? '' : 'steps' } : span == null ? { by: Math.abs(p - e) * 100, unit: null } : { by: Math.abs(p - e) * span, unit: all.unit ?? '' };
   const state = p >= 1 ? 'done'
     : passed === 0 ? (p > 0 ? 'on-track' : 'upcoming')
     : goal.kind === 'done' && !kids ? (passed >= 1 ? 'behind' : 'open')
@@ -197,7 +215,8 @@ export const daysBetween = (a, b) => dayNumber(b) - dayNumber(a);
 export const weekday = (iso) => (dayNumber(iso) + 4) % 7; // 0 is Sunday
 
 // The average progress of these goals week by week, up to today: [{ date, x, p }], where x runs 0 to 1 across the year.
-export function series(ix, goals, year, today) {
+export function series(ix, list, year, today) {
+  const goals = measured(ix, list);
   const days = daysOf(year);
   const last = days.filter((d) => d <= today).length - 1;
   if (last < 0 || !goals.length) return [];
@@ -207,7 +226,8 @@ export function series(ix, goals, year, today) {
   return [...picks, last].map(at);
 }
 // An even pace for the same goals, across the whole year.
-export function paceLine(ix, goals, year) {
+export function paceLine(ix, list, year) {
+  const goals = measured(ix, list);
   const days = daysOf(year);
   if (!goals.length) return [];
   return days.filter((_, i) => i % 14 === 13 || i === days.length - 1).map((d) => ({ x: (days.indexOf(d) + 1) / days.length, p: average(goals.map((g) => dueAt(ix, g, d))) }));
@@ -251,8 +271,17 @@ const savedBlocks = (data) => new Map((data.blocks ?? []).filter((b) => !b.auto)
 export const isArranged = (data) => [...savedBlocks(data).values()].some((b) => !b.deleted && b.order != null && b.id === `block:${b.of}`);
 export const hasBoard = (data, year) => isArranged(data) || goalsOf(data, year).filter((g) => !g.parentId).length >= BOARD_AT;
 
+// The goals to keep in mind, with the one that has waited longest first. Those never checked in take turns by the week.
+export function mindful(ix, goals, today) {
+  const list = goals.filter((g) => isMind(ix, g));
+  const week = Math.floor((dayNumber(today) + 3) / 7);
+  const last = (g) => ix.entries(g.id).at(-1)?.date ?? '';
+  return list.map((g, i) => ({ g, last: last(g), turn: (((i - week * 3) % list.length) + list.length) % list.length }))
+    .sort((a, b) => a.last.localeCompare(b.last) || a.turn - b.turn).map((x) => x.g);
+}
+
 // The goals that get a tile: open ones before finished ones, taking turns between categories so that none is left out.
-function pick(ix, goals, room) {
+export function pick(ix, goals, room) {
   const groups = new Map();
   for (const g of goals) groups.set(g.categoryId, [...(groups.get(g.categoryId) ?? []), g]);
   const turn = new Map([...groups.values()].flatMap((list) => list.map((g, i) => [g, i])));
@@ -272,7 +301,7 @@ export function blocks(data, year, only = () => true) {
   const own = (g) => saved.get(`block:goal:${g.id}`);
   const kept = top.filter((g) => own(g) && !own(g).deleted);
   const free = top.filter((g) => !own(g));
-  const added = pick(ix, free, GOAL_TILES - kept.length);
+  const added = pick(ix, measured(ix, free), GOAL_TILES - kept.length);
   // On an arranged board, a new goal goes after the last goal that has a place.
   const orders = kept.map((g) => own(g).order).filter((o) => o != null);
   const end = !arranged ? 100000 : orders.length ? Math.max(...orders) : (saved.get('block:goals')?.order ?? 900000) - 1;
@@ -284,6 +313,7 @@ export function blocks(data, year, only = () => true) {
     { of: 'year', size: 'large', order: -100 },
     { of: 'catchup', size: 'wide', order: -90 },
     { of: 'heat', size: 'wide', order: -80 },
+    ...(top.some((g) => isMind(ix, g)) ? [{ of: 'mind', size: 'wide', order: arranged ? end + 0.0005 : -75 }] : []),
     ...(many ? [{ of: 'categories', size: 'tall', order: -70 }] : []),
     ...goals.map((g, i) => ({ of: `goal:${g.id}`, chart: 'auto', order: end + (i + 1) / 1000 })),
     { of: 'goals', size: 'full', order: 900000 },
@@ -381,7 +411,8 @@ export function readGoal(title) {
   if (known && !found && /\b(read|study|finish|listen)/i.test(title)) return { type: 'total', target: known[1], unit: 'chapters', parts: known[2] ?? '' };
   if (found && !/\bsav(e|ing)\b/.test(text) && /\b(down to|up to|get to|reach|weigh|hit|under|below)\s+[$€£]?\d/.test(text)) return { type: 'level', ...found };
   if (found) return { type: 'total', ...found };
-  return /^\s*(finish|build|visit|plan|write|launch|organi[sz]e|clean|fix|paint|move|buy|sell|get|renew|book|graduate|apply)\b/.test(text) ? { type: 'done' } : null;
+  return /^\s*(finish|build|visit|plan|write|launch|organi[sz]e|clean|fix|paint|move|buy|sell|get|renew|book|graduate|apply)\b/.test(text) ? { type: 'done' }
+    : /\b(more|less|better|improve|remember|focus|avoid|present|patient)\b/.test(text) ? { type: 'mind' } : null;
 }
 
 // Reads parts typed one to a line. "Gospels 89" is a part with its own number, and "Book the venue" is a step to finish.
@@ -402,7 +433,8 @@ export function summary(data, year, ix = index(data)) {
     category, goals,
     count: goals.length,
     done: goals.filter((g) => progressAt(ix, g) >= 1).length,
-    progress: average(goals.map((g) => progressAt(ix, g))),
+    measured: measured(ix, goals).length,
+    progress: average(measured(ix, goals).map((g) => progressAt(ix, g))),
   });
   const rows = cats.filter((c) => !c.parentId).map((c) => row(c, top.filter((g) => cats.some((x) => x.id === g.categoryId && (x === c || x.parentId === c.id)))));
   const loose = top.filter((g) => !known.has(g.categoryId));

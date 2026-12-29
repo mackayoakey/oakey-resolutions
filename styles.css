@@ -245,6 +245,20 @@ summary::-webkit-details-marker { display: none; }
 .partrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, .8fr) 84px; gap: 14px; align-items: center; }
 .partrow .bar { margin: 0; }
 .partrow > :last-child { justify-self: end; }
+.addsub.brief { margin: -8px 0 -6px; padding: 6px 4px; gap: 4px; min-height: 36px; font-weight: 500; color: var(--muted); }
+.item { flex: 1; min-height: 44px; padding: 4px 0; border: 0; background: none; text-align: left; }
+.item strong, .item small { display: block; }
+.feelings { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.feelings span { display: grid; gap: 4px; text-align: center; }
+.feelings i { height: 18px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--h1); }
+.feelings .l1 { background: var(--h1); }
+.feelings .l2 { background: var(--h2); }
+.feelings .l3 { background: var(--h3); }
+.feelings .l4 { background: var(--h4); }
+.note { margin-top: 6px; }
+.folds details { border-top: 1px solid var(--line); }
+.folds summary span { flex: 1; }
+.folds summary strong { min-width: 48px; text-align: right; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; margin-bottom: 6px; }
 .hero { display: grid; gap: 12px; }
 .hero h1 { font-size: 30px; margin-top: -8px; }

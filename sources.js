@@ -5,6 +5,7 @@
 //   add:   every value adds to the total (exercise days, hours, miles)
 //   level: each value is where things stand (weight, words known). The last one before the goal starts is its baseline.
 //   best:  only the best result inside the goal's own dates counts
+//   once:  the first one finishes the goal (running a 10K)
 // A linked goal keeps copies of these points as ordinary entries marked `feed`, so its history is saved with the
 // goals, works offline, and survives changes in the other app.
 
@@ -45,6 +46,26 @@ export function fitnessMetrics(pb, runs = []) {
   const miles = (sport) => daily(runs.filter((r) => (r.sport === 'ride' ? 'ride' : 'run') === sport).map((r) => [r.date, r.distance / METERS_PER_MILE]));
   add('Fitness: activity', 'run-miles', 'Miles run (Strava)', 'miles', 'add', miles('run'));
   add('Fitness: activity', 'ride-miles', 'Miles ridden (Strava)', 'miles', 'add', miles('ride'));
+
+  // A best is beaten when a result is better than everything before its year began. Each counts once a year.
+  const beaten = [];
+  for (const a of pb.activities) {
+    const better = (x, y) => (a.direction === 'lower' ? x < y : x > y);
+    const tries = dated(list(a.attempts).map((t) => [t.date, t.result]));
+    for (const year of new Set(tries.map(([d]) => d.slice(0, 4)))) {
+      const before = [a.startBest?.value, ...tries.filter(([d]) => d.slice(0, 4) < year).map(([, v]) => v)].filter(Number.isFinite);
+      if (!before.length) continue;
+      const old = before.reduce((x, y) => (better(y, x) ? y : x));
+      const first = tries.find(([d, v]) => d.startsWith(year) && better(v, old));
+      if (first) beaten.push([first[0], 1]);
+    }
+  }
+  add('Fitness: activity', 'beaten', 'Personal bests beaten', 'bests', 'add', daily(beaten));
+  // From Strava, or logged as a Best. Watches measure a little short, so 1% is let go.
+  const ran = (id, label, meters, name) => add('Fitness: activity', id, label, '', 'once', [...new Set([...runs.filter((r) => r.sport !== 'ride' && r.distance >= meters * 0.99).map((r) => r.date),
+    ...pb.activities.filter((a) => name.test(a.name)).flatMap((a) => list(a.attempts)).map((t) => t.date)])].filter(isDate).sort().map((d) => [d, 1]));
+  ran('ran-10k', 'Ran a 10K', 10000, /\b10 ?k\b/i);
+  ran('ran-half', 'Ran a half marathon', 21097, /\bhalf[ -]?marathon\b/i);
 
   const w = pb.weight ?? {};
   add('Fitness: activity', 'weight', 'Body weight', w.unit ?? 'lb', 'level', dated(list(w.entries).map((e) => [e.date, e.value])), { target: w.goal?.target, start: w.goal?.startValue });
@@ -105,29 +126,40 @@ export function togglSessions(state, history, feed) {
   return rows;
 }
 
-// Hours by language and day, worked out the way LTM does: built-in sessions first, then ones LTM added, then new ones from Toggl,
+// LTM's own rule for which activity a Toggl description means (its normCat).
+function activityOf(state, text) {
+  const k = String(text ?? '').trim().toLowerCase();
+  const all = list(state.toggl?.categories);
+  return all.find((c) => c.toLowerCase() === k) ?? state.toggl?.aliases?.[k] ?? (k ? all.find((c) => k.startsWith(c.toLowerCase())) : null) ?? '';
+}
+
+// Hours by language and day, and by "language:activity" and day, worked out the way LTM does: built-in sessions first, then ones LTM added, then new ones from Toggl,
 // without hidden sessions or excluded Toggl projects, and with each session's time zone applied.
 function hoursByLanguage(state, history, feed) {
   const project = {};
   for (const l of state.languages) for (const p of list(l.projects)) project[p] = l.id;
   const key = (day, start) => `${day}|${start}`;
-  const base = history.rows.map((r) => [r[0], r[1], r[2], history.langs[r[3]], history.tags[r[5]]]);
+  const base = history.rows.map((r) => [r[0], r[1], r[2], history.langs[r[3]], history.tags[r[5]], history.cats?.[r[4]]]);
   const known = new Set(base.map((r) => key(r[0], r[1])));
   const added = [];
   for (const r of [...list(state.imported), ...togglSessions(state, history, feed)]) {
     if (known.has(key(r[0], r[1]))) continue;
     known.add(key(r[0], r[1]));
-    added.push([r[0], r[1], r[2], r[3], r[5] || '']);
+    added.push([r[0], r[1], r[2], r[3], r[5] || '', r[4]]);
   }
   const hidden = new Set(list(state.hiddenSessions));
   const excluded = new Set(list(state.toggl?.excluded));
   const zone = state.toggl?.tz ?? {};
   const epoch = Date.parse(`${history.epoch}T00:00:00Z`) / 86400000;
   const out = {};
-  for (const [day, start, seconds, name, tag] of [...base, ...added]) {
+  for (const [day, start, seconds, name, tag, activity] of [...base, ...added]) {
     if (hidden.has(key(day, start)) || excluded.has(name)) continue;
     const local = Math.floor((day * 86400 + start + (zone[tag] || 0) * 3600) / 86400);
-    (out[project[name] ?? slug(name)] ??= []).push([new Date((epoch + local) * 86400000).toISOString().slice(0, 10), seconds / 3600]);
+    const lang = project[name] ?? slug(name);
+    const point = [new Date((epoch + local) * 86400000).toISOString().slice(0, 10), seconds / 3600];
+    (out[lang] ??= []).push(point);
+    const what = activityOf(state, activity);
+    if (what) (out[`${lang}:${slug(what)}`] ??= []).push(point);
   }
   return out;
 }
@@ -147,10 +179,13 @@ export function ltmMetrics(state, history, feed = null) {
   const shown = state.languages.filter((l) => l.visible !== false || hours?.[l.id]);
 
   if (hours) {
-    const all = Object.values(hours).flat();
+    const all = Object.entries(hours).filter(([id]) => !id.includes(':')).flatMap(([, points]) => points);
     add('Language: hours', 'hours', 'All languages', 'hours', 'add', daily(all), { title: 'Language hours' });
     add('Language: hours', 'study-days', 'Days with any study', 'days', 'add', daily([...new Set(all.map(([d]) => d))].map((d) => [d, 1])));
-    for (const l of shown) add('Language: hours', `hours:${l.id}`, l.name, 'hours', 'add', daily(hours[l.id] ?? []), { title: `${l.name} hours` });
+    for (const l of state.languages) add('Language: hours', `hours:${l.id}`, l.name, 'hours', 'add', daily(hours[l.id] ?? []), { title: `${l.name} hours` });
+    for (const l of state.languages.filter((x) => x.visible !== false && x.kind !== 'native')) {
+      for (const c of list(state.toggl?.categories)) add('Language: hours by activity', `hours:${l.id}:${slug(c)}`, `${l.name}: ${c.toLowerCase()}`, 'hours', 'add', daily(hours[`${l.id}:${slug(c)}`] ?? []), { title: `${l.name} ${c.toLowerCase()}` });
+    }
   }
   for (const l of shown.filter((x) => x.kind !== 'native')) add('Language: words known', `words:${l.id}`, `${l.name} words`, 'words', 'level', dated(list(l.words?.log)));
 
@@ -173,7 +208,7 @@ export function ltmMetrics(state, history, feed = null) {
 
 // ---------- goals ----------
 
-export const kindOf = (metric) => (metric.mode === 'add' ? 'total' : 'level');
+export const kindOf = (metric) => ({ add: 'total', once: 'done' }[metric.mode] ?? 'level');
 
 // What a new linked goal starts out with. Each value can be changed in the form.
 export function suggest(metric, year, today = toISO(new Date())) {
@@ -193,12 +228,22 @@ export function pointsFor(metric, goal) {
     const base = metric.points.filter(([d]) => d < from).at(-1);
     return base ? [base, ...inside] : inside;
   }
+  if (metric.mode === 'once') return inside.slice(0, 1);
   if (metric.mode === 'best') {
     const out = [];
     for (const p of inside) if (!out.length || (metric.lower ? p[1] < out.at(-1)[1] : p[1] > out.at(-1)[1])) out.push(p);
     return out;
   }
   return inside;
+}
+
+// A level that starts from wherever the other app stands on its first day (goal.autoStart). Returns the goals to save.
+export function feedStarts(data, metrics) {
+  return data.goals.filter((g) => !g.deleted && g.autoStart && g.source).flatMap((g) => {
+    const points = metrics.find((m) => m.id === g.source)?.points ?? [];
+    const base = (points.filter(([d]) => d <= g.startDate).at(-1) ?? points[0])?.[1];
+    return base == null || base === g.start ? [] : [{ ...g, start: base }];
+  });
 }
 
 // The entries to save so that every linked goal matches its metric. A goal whose metric is missing (the app could not
