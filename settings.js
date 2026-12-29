@@ -2,7 +2,6 @@
 import * as core from './core.js';
 import * as sources from './sources.js';
 import * as access from './access.js';
-import * as account from './account.js';
 import { checkRepo } from './github.js';
 import { categoryDialog } from './goals.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
@@ -147,15 +146,49 @@ function generalPage() {
     card('Appearance', choice('look', [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']], window.look.get(), (v) => window.look.set(v)), h('p', { class: 'muted' }, 'Each device keeps its own choice.')),
     card('Offline', ready, h('p', { class: 'muted' }, 'Changes you make offline are kept here, and sync the next time you open the app with a connection.')),
     card('Categories', categoryEditor()),
-    card('Backup', h('p', { class: 'muted' }, 'Save a copy of everything as a file.'), h('button', { class: 'btn', onclick: () => {
+    card('Backup', h('p', { class: 'muted' }, 'Save a copy of everything as a file. Restoring one brings back what is missing here, and changes nothing else.'), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => {
       // The passcode check stays out of a file that may be passed around.
       const data = { ...app.data, settings: app.data.settings.filter((x) => x.id !== 'lock') };
       const link = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })), download: `resolutions-${today()}.json` });
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    } }, 'Download backup')),
-    card(`Version ${VERSION}`, h('details', {}, h('summary', {}, 'What changed in each version'), h('ul', { class: 'rows' }, VERSIONS.map((v) => h('li', {}, h('strong', {}, v.version), h('small', {}, date(v.date, { year: 'numeric' })), h('ul', { class: 'dotted' }, v.changes.map((c) => h('li', {}, c)))))))));
+    } }, 'Download backup'),
+    h('label', { class: 'btn filebtn' }, 'Restore backup', h('input', { type: 'file', accept: '.json,application/json', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } })))),
+    card(`Version ${VERSION}`, h('p', { class: 'muted' }, 'New versions install themselves the next time you open the app online.'), h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: versionHistory }, 'Version history'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check for updates'))));
 }
+
+const versionHistory = () => showDialog('Version history', `${VERSIONS.length} versions`, h('ul', { class: 'rows' }, VERSIONS.map((v) => h('li', {}, h('div', { class: 'between' }, h('strong', {}, v.version, v.version === VERSION && h('span', { class: 'tag' }, 'Installed')), h('small', {}, date(v.date, { year: 'numeric' }))),
+  h('ul', { class: 'dotted' }, v.changes.map((c) => h('li', {}, c)))))));
+
+async function checkForUpdate() {
+  try {
+    const text = await (await fetch(`versions.js?${Date.now()}`, { cache: 'no-store' })).text();
+    const newest = text.match(/version: '([\d.]+)'/)[1];
+    if (newest === VERSION) return toast('You have the newest version');
+    toast(`Getting version ${newest}…`);
+    await (await navigator.serviceWorker.getRegistration()).update();
+  } catch {
+    toast('Could not check. Try again when you are online.');
+  }
+}
+
+// Brings back whatever is in the file but missing or deleted here. Nothing that is here now is changed or removed.
+async function restore(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch { /* not a backup */ }
+  if (!core.isValidData(data)) return toast('That file is not a Resolutions backup');
+  let n = 0;
+  for (const list of ['categories', 'goals', 'entries', 'ideas']) {
+    const here = new Set(core.alive(app.data[list]).map((x) => x.id));
+    for (const item of core.alive(data[list] ?? [])) if (!here.has(item.id)) { put(list, item); n++; }
+  }
+  if (n) save();
+  toast(n ? `Brought back ${count(n, 'item')}` : 'Everything in that backup is already here');
+}
+
 
 // ---------- Sync and connected apps ----------
 
@@ -167,53 +200,16 @@ async function connectTo(next) {
   await sync();
   readApps(true);
 }
-const remember = (account) => keep(KEY.sync, (app.cfg = { ...app.cfg, account }));
 
 // A device that is not connected keeps its goals to itself, so every screen says so until it is.
 export function notice() {
-  const fresh = app.cfg && !app.problem;
-  if (fresh && app.cfg.account) return null;
-  const [title, text] = !app.cfg ? ['Only on this device', 'Sign in to see the same goals on all your devices.']
-    : app.problem ? ['Not syncing', app.problem] : ['Connect your other devices', 'Sign in here once. After that, your other devices only need to sign in too.'];
-  return h('div', { class: 'notice', role: 'status' }, h('p', {}, h('strong', {}, title), text), h('div', { class: 'row' },
-    fresh && h('button', { class: 'btn quiet', onclick: () => { remember('later'); on.change(); } }, 'Not now'), h('button', { class: 'btn primary', onclick: signInDialog }, 'Sign in')));
+  if (app.cfg && !app.problem) return null;
+  const [title, text] = !app.cfg ? ['Only on this device', 'Connect it once to see the same goals everywhere.'] : ['Not syncing', app.problem];
+  return h('div', { class: 'notice', role: 'status' }, h('p', {}, h('strong', {}, title), text), h('button', { class: 'btn primary', onclick: connectDialog }, 'Connect'));
 }
-const signInDialog = () => showDialog('Sign in', null, signInForm((text) => { closeDialog(); toast(text); }));
+const connectDialog = () => showDialog('Connect this device', null, connectForm(() => { closeDialog(); toast('Connected. Your devices share the same goals.'); }));
 
-// One form for both sides. A device that already syncs shares its connection, and any other device picks it up.
-export function signInForm(done) {
-  const error = h('p', { class: 'error', role: 'alert' });
-  const sharing = app.cfg && !app.problem;
-  return h('div', { class: 'signin' }, h('p', { class: 'muted' }, 'Use the same email and password as Lexium. You do this once on each device.', !sharing && app.data.onboarded && ' The goals already here are kept, and joined with the others.'),
-    h('form', { onsubmit: async (e) => {
-      e.preventDefault();
-      const f = new FormData(e.target);
-      const button = e.target.querySelector('button');
-      const [email, password] = [f.get('email').trim(), f.get('password')];
-      error.textContent = 'Signing in…';
-      button.disabled = true;
-      try {
-        if (sharing) {
-          await account.share(email, password, app.cfg);
-          remember('shared');
-        } else {
-          const found = await account.fetchShared(email, password);
-          if (!found) throw new Error('Signed in, but no device has shared your goals yet. Sign in on the one that already syncs first, then try here again.');
-          await connectTo({ ...found, account: 'shared' });
-        }
-        done(sharing ? 'Done. Now sign in on your other devices.' : 'Connected. Your devices share the same goals.');
-        on.change();
-      } catch (err) {
-        error.textContent = err instanceof TypeError ? 'Could not connect. Check your internet connection.' : err.message;
-        button.disabled = false;
-      }
-    } },
-    field('Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' })),
-    field('Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
-    error, h('button', { class: 'btn primary big' }, 'Sign in')));
-}
-
-// The first device of all, or a new token, still needs this once.
+// Pasted once on each device. After that the device only asks for the passcode.
 export function connectForm(done) {
   const error = h('p', { class: 'error', role: 'alert' });
   return h('form', { onsubmit: async (e) => {
@@ -225,24 +221,34 @@ export function connectForm(done) {
     try {
       await connectTo({ owner: f.get('owner').trim(), repo: f.get('repo').trim(), token: f.get('token').trim() });
       done();
+      on.change();
     } catch (err) {
       error.textContent = err instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : err.message;
       button.disabled = false;
     }
   } },
-  field('GitHub username', h('input', { name: 'owner', required: true, value: app.cfg?.owner ?? 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
-  field('Private data repository', h('input', { name: 'repo', required: true, value: app.cfg?.repo ?? 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
-  field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'Only for setting up the very first device, or replacing an expired token.'),
+  h('p', { class: 'muted' }, 'You do this once on each device. On a device that already syncs, open Settings, then Sync, and press Copy token.', app.data.onboarded && ' The goals already here are kept, and joined with the others.'),
+  field('GitHub token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off', placeholder: 'Paste it here' })),
+  h('details', {}, h('summary', {}, 'Where the goals are kept'), h('div', { class: 'pair' },
+    field('GitHub username', h('input', { name: 'owner', required: true, value: app.cfg?.owner ?? 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
+    field('Private repository', h('input', { name: 'repo', required: true, value: app.cfg?.repo ?? 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })))),
   error, h('button', { class: 'btn primary big' }, 'Connect'));
 }
 
 const syncPage = () => h('div', { class: 'grid2' },
   card('Sync between devices', h('p', { class: 'muted', 'data-status': true }, app.status),
-    app.cfg ? [h('p', {}, app.cfg.account === 'shared' ? 'To add a device, open Resolutions there and sign in with your Lexium email and password.' : 'Sign in here once, and your other devices only need to sign in too.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sync() }, 'Sync now'),
-      h('button', { class: 'btn', onclick: signInDialog }, app.cfg.account === 'shared' ? 'Sign in again' : 'Sign in'),
-      removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; app.problem = ''; app.synced = false; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); }))]
-      : signInForm(toast),
-    h('details', {}, h('summary', {}, 'Use an access token instead'), connectForm(() => on.change()))),
+    app.cfg ? [h('p', {}, 'To add another device, copy the token here and paste it there, once. After that it only asks for your passcode.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sync() }, 'Sync now'),
+      h('button', { class: 'btn', onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(app.cfg.token);
+          toast('Token copied. Paste it on your other device.');
+        } catch {
+          toast('This browser did not allow copying.');
+        }
+      } }, 'Copy token'),
+      removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; app.problem = ''; app.synced = false; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); })),
+      h('details', {}, h('summary', {}, 'Use a new token'), connectForm(() => toast('Connected.')))]
+      : connectForm(() => toast('Connected. Your devices share the same goals.'))),
   app.cfg && appsCard());
 
 function appsCard() {
@@ -294,7 +300,7 @@ const deviceDialog = (d, here, out) => formDialog('Change device', d.kind, field
   extra: here ? null : out ? removeButton('Remove', 'Remove it from the list?', () => { put('devices', { ...d, deleted: true }); closeDialog(); save(); })
     : removeButton('Sign out', 'Ask it for the passcode?', () => { put('devices', { ...d, signedOutAt: Date.now() }); closeDialog(); save(); toast(`${d.name} will ask for the passcode after its next sync`); }),
   onsave: (f) => {
-    if (!f.get('name').trim()) return 'Enter a name.';
+    if (!access.isOurs(f.get('name'))) return access.NAME_RULE;
     put('devices', { ...d, name: f.get('name').trim() });
     save();
   } });

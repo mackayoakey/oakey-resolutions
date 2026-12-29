@@ -9,7 +9,6 @@ Goals are **not** in this repository: they are saved on the device and, when syn
 - `github.js`: reads and writes the data file, and reads the other apps' files, through the GitHub API
 - `store.js`: the data in memory, saving, syncing, and reading the connected apps (`READ`)
 - `access.js`: the passcode, this device's 30 days, and log-in and session counts. `gate.js` holds its screens.
-- `account.js`: signs in with the Lexium account (Supabase) so a new device gets its GitHub connection without a token being pasted
 - `app.js`: the frame, the menu, and when to redraw. `board.js`, `goals.js`, `settings.js` and `celebrate.js` are the screens, `charts.js` every chart, and `ui.js` the shared pieces (forms, dialogs, drag and drop).
 - `versions.js`: the version number and its history, shown only in Settings
 - `theme.js`: light, dark or match device. Runs before the page is drawn.
@@ -20,8 +19,8 @@ Goals are **not** in this repository: they are saved on the device and, when syn
 ## The passcode
 It is a screen lock, not encryption. The passcode is never saved: the private data file holds a salted PBKDF2 check. **Never put the passcode or its check in this public repository.** The goals on GitHub are protected by the private repository and the access token.
 
-## Signing in
-Goals sync through GitHub. The account only hands a new device its connection: `{ owner, repo, token }`, encrypted on the device with AES-GCM and a key made from the password (PBKDF2, 600,000 rounds), in the signed-in user's `user_metadata.resolutions`. No tables or migrations were added to Lexium's project. The publishable key in `account.js` is public by design. A changed password means signing in once more on a device that still syncs.
+## Connecting a device
+Goals sync through GitHub. Each device needs the access token once: Settings, Sync, Copy token on a device that syncs, then paste it on the new one. It is kept on the device only. After that the device asks for the passcode every 30 days, and only opens when its name has the owner's name in it (`isOurs` in `access.js`). **Never put the token in this repository, encrypted or not.** A short passcode can be guessed quickly.
 
 ## Connected apps
 A goal can take its progress from another app instead of typed updates (`goal.source` holds a metric id).

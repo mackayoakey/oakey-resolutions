@@ -1,6 +1,12 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.5.0', date: '2026-12-29', changes: [
+    'No more sign-in. Paste your token once on each device, and after that it only asks for your passcode',
+    'Only devices with “Mackay” in their name are let in',
+    'Press the year to choose another one. Years start at 2027',
+    'Settings has a Version history button, a check for updates, and a way to restore a backup',
+  ] },
   { version: '1.4.0', date: '2026-12-29', changes: [
     'Goals to keep in mind: no number, just a quick check-in. The board brings them back through the year',
     'List goals, such as 12 books: add them as you go, with a language for each, and let one count when another goal is done',

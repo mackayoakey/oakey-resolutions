@@ -1,6 +1,7 @@
 // core.js: the goal logic. No screen code here, so `node --test tests/` can check it.
 
 export const DATA_VERSION = 1;
+export const FIRST_YEAR = 2027; // The first year with goals. The year menu starts here.
 
 // What the goal window offers. A goal is saved as one of these kinds. "regular" is a total whose
 // target comes from a rate: goal.rate = { count: 3, per: 'week' }. A limit can have a rate too.

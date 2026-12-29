@@ -34,7 +34,7 @@ export const app = {
   problem: '', // why the last sync failed, unless it was only offline
   synced: false, // whether a sync has finished since the app was opened
   // Late in December people plan the next year, so the app opens on it.
-  year: now.getMonth() === 11 && now.getDate() >= 15 ? now.getFullYear() + 1 : now.getFullYear(),
+  year: Math.max(core.FIRST_YEAR, now.getMonth() === 11 && now.getDate() >= 15 ? now.getFullYear() + 1 : now.getFullYear()),
   category: null,
 };
 app.status = app.cfg ? 'Not synced yet' : 'Only on this device';

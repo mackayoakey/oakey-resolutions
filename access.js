@@ -27,13 +27,17 @@ export const isPasscode = (code) => /^\d{4,8}$/.test(code);
 const mine = () => load(KEY.access) ?? {};
 const remember = (more) => keep(KEY.access, { ...mine(), ...more });
 export const deviceId = () => mine().device;
+// Only devices named for their owner are let in.
+export const isOurs = (name) => /mackay/i.test(name ?? '');
+export const NAME_RULE = 'The name needs “Mackay” in it.';
+export const isNamed = () => isOurs(device()?.name);
 export const device = () => core.alive(app.data.devices).find((d) => d.id === deviceId());
 export const until = () => mine().until;
 
 export function isOpen() {
   const { since, until: end } = mine();
   const d = device();
-  return Boolean(lock() && d && end > Date.now() && !(d.signedOutAt > since));
+  return Boolean(lock() && d && isOurs(d.name) && end > Date.now() && !(d.signedOutAt > since));
 }
 
 // Returns '' when the passcode is right, or what to tell the person.
@@ -58,7 +62,7 @@ export function signIn(name) {
   if (!device()) {
     id = core.newId();
     put('devices', { id, name, kind: kindOfDevice() });
-  }
+  } else if (name) put('devices', { ...device(), name });
   const { missed = 0 } = mine();
   remember({ device: id, since: at, until: at + DAYS * 86400000, missed: 0 });
   visit((v) => ({ wrong: (v.wrong ?? 0) + missed, signIns: (v.signIns ?? 0) + 1, recent: [at, ...(v.recent ?? [])].slice(0, 20) }));
