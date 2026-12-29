@@ -5,7 +5,7 @@ import { celebrate } from './celebrate.js';
 import * as core from './core.js';
 import { gate } from './gate.js';
 import { goalDialog, goalScreen, goalsScreen } from './goals.js';
-import { categoryEditor, copyToken, notice, settingsScreen } from './settings.js';
+import { categoryEditor, notice, settingsScreen } from './settings.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, date, drag, h, icon, pct } from './ui.js';
 
@@ -22,7 +22,7 @@ function onboarding() {
     h('p', { class: 'muted' }, 'Make your own categories, such as Languages, Fitness or Faith. You can change them at any time.'),
     categoryEditor(),
     h('button', { class: 'btn primary big', disabled: !core.categories(app.data).length, onclick: () => { app.data.onboarded = true; location.hash = '#/'; save(); goalDialog(); } }, 'Continue'),
-    app.cfg && [h('p', { class: 'muted' }, 'Already made goals on another device? Press Connect there and paste your token. They will show up here within a minute.'), copyToken()]);
+    app.cfg && h('p', { class: 'muted' }, 'Already made goals on another device? Sign in there, and they will show up here within a minute.'));
 }
 
 const yearPicker = () => h('div', { class: 'year' },
