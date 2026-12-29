@@ -84,6 +84,7 @@ main { flex: 1; min-width: 0; max-width: 1500px; padding: max(22px, env(safe-are
 .chips [aria-current], .chips [aria-pressed='true'] { background: var(--ink); color: var(--on-ink); }
 
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--card); border: 2px solid var(--mark); }
+.signin { display: grid; gap: 14px; }
 .notice strong { display: block; }
 
 /* ---- the board ---- */

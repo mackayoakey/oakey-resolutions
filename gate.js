@@ -2,7 +2,7 @@
 import * as access from './access.js';
 import { app, save } from './store.js';
 import { field, h } from './ui.js';
-import { connectForm } from './settings.js';
+import { connectForm, signInForm } from './settings.js';
 
 const state = { fresh: false, connect: false, passed: false, reset: false, forgot: false };
 
@@ -20,9 +20,9 @@ export function gate(asked, redraw) {
       return asked ? null : screen('Opening…', h('p', { class: 'muted', role: 'status' }, 'Checking your goals on GitHub.'));
     }
     if (!lock && !app.cfg && !app.data.onboarded && !state.fresh) {
-      if (state.connect) return screen('Connect to your goals', connectForm(() => set({ connect: false })), link('Back', () => set({ connect: false })));
-      return screen('Welcome to Resolutions', h('button', { class: 'btn primary big', onclick: () => set({ connect: true }) }, 'Connect to my goals'), h('p', { class: 'muted' }, 'Shares your goals between your devices. You need your access token.'),
-        h('button', { class: 'btn big', onclick: () => set({ fresh: true }) }, 'Use only on this device'), h('p', { class: 'muted' }, 'Your other devices won’t see what you add here. You can connect later, and nothing is lost.'));
+      if (state.connect) return screen('Connect with a token', connectForm(() => set({ connect: false })), link('Back', () => set({ connect: false })));
+      return screen('Welcome to Resolutions', signInForm(() => set({})),
+        h('details', {}, h('summary', {}, 'Other ways to start'), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => set({ fresh: true }) }, 'Use only on this device'), h('button', { class: 'btn', onclick: () => set({ connect: true }) }, 'Use an access token'))));
     }
     return create(set);
   }
@@ -49,7 +49,7 @@ function create(set) {
     await access.setPasscode(f.get('code'));
     save();
     done(set);
-  } }, code('code', 'Passcode', 'new-password'), code('again', 'Passcode again', 'new-password'), error, h('button', { class: 'btn primary big' }, 'Save passcode')));
+  } }, code('code', 'Passcode', 'off'), code('again', 'Passcode again', 'off'), error, h('button', { class: 'btn primary big' }, 'Save passcode')));
 }
 
 function enter(lock, set) {
@@ -66,7 +66,7 @@ function enter(lock, set) {
     input.value = '';
     input.focus();
   }, oninput: (e) => { if (e.target.value.length === lock.length) form.requestSubmit(); } },
-  h('input', { class: 'code', name: 'code', type: 'password', inputmode: 'numeric', maxlength: 8, required: true, autocomplete: 'current-password', 'aria-label': 'Passcode', autofocus: true }), error, h('button', { class: 'btn primary big' }, 'Open'));
+  h('input', { class: 'code', name: 'code', type: 'password', inputmode: 'numeric', maxlength: 8, required: true, autocomplete: 'off', 'aria-label': 'Passcode', autofocus: true }), error, h('button', { class: 'btn primary big' }, 'Open'));
   return screen('Enter your passcode', form, app.cfg && link('Forgot it?', () => set({ forgot: true })));
 }
 

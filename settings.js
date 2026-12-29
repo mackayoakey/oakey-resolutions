@@ -2,6 +2,7 @@
 import * as core from './core.js';
 import * as sources from './sources.js';
 import * as access from './access.js';
+import * as account from './account.js';
 import { checkRepo } from './github.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
 import { VERSION, VERSIONS } from './versions.js';
@@ -163,30 +164,72 @@ function generalPage() {
 
 // ---------- Sync and connected apps ----------
 
+// Connects this device: keeps the goals on it, joins them with the others, and remembers how.
+async function connectTo(next) {
+  await checkRepo(next);
+  app.cfg = next;
+  keep(KEY.sync, next);
+  await sync();
+  readApps(true);
+}
+const remember = (account) => keep(KEY.sync, (app.cfg = { ...app.cfg, account }));
+
 // A device that is not connected keeps its goals to itself, so every screen says so until it is.
 export function notice() {
-  if (app.cfg && !app.problem) return null;
-  const connect = () => showDialog(app.cfg ? 'Connect again' : 'Connect to your goals', null, h('p', { class: 'muted ask' }, 'Everything on this device is kept, and joined with your other devices.'), connectForm(() => { closeDialog(); toast('Connected. Your devices now share the same goals.'); }));
-  return h('div', { class: 'notice', role: 'status' }, h('p', {}, h('strong', {}, app.cfg ? 'Not syncing' : 'Only on this device'), app.cfg ? app.problem : 'Your other devices can’t see these goals until you connect.'),
-    h('button', { class: 'btn', onclick: connect }, 'Connect'));
+  const fresh = app.cfg && !app.problem;
+  if (fresh && app.cfg.account) return null;
+  const [title, text] = !app.cfg ? ['Only on this device', 'Sign in to see the same goals on all your devices.']
+    : app.problem ? ['Not syncing', app.problem] : ['Connect your other devices', 'Sign in here once. After that, your other devices only need to sign in too.'];
+  return h('div', { class: 'notice', role: 'status' }, h('p', {}, h('strong', {}, title), text), h('div', { class: 'row' },
+    fresh && h('button', { class: 'btn quiet', onclick: () => { remember('later'); on.change(); } }, 'Not now'), h('button', { class: 'btn primary', onclick: signInDialog }, 'Sign in')));
+}
+const signInDialog = () => showDialog('Sign in', null, signInForm((text) => { closeDialog(); toast(text); }));
+
+// One form for both sides. A device that already syncs shares its connection, and any other device picks it up.
+export function signInForm(done) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const sharing = app.cfg && !app.problem;
+  return h('div', { class: 'signin' }, h('p', { class: 'muted' }, 'Use the same email and password as Lexium. You do this once on each device.', !sharing && app.data.onboarded && ' The goals already here are kept, and joined with the others.'),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const button = e.target.querySelector('button');
+      const [email, password] = [f.get('email').trim(), f.get('password')];
+      error.textContent = 'Signing in…';
+      button.disabled = true;
+      try {
+        if (sharing) {
+          await account.share(email, password, app.cfg);
+          remember('shared');
+        } else {
+          const found = await account.fetchShared(email, password);
+          if (!found) throw new Error('Signed in, but no device has shared your goals yet. Sign in on the one that already syncs first, then try here again.');
+          await connectTo({ ...found, account: 'shared' });
+        }
+        done(sharing ? 'Done. Now sign in on your other devices.' : 'Connected. Your devices share the same goals.');
+        on.change();
+      } catch (err) {
+        error.textContent = err instanceof TypeError ? 'Could not connect. Check your internet connection.' : err.message;
+        button.disabled = false;
+      }
+    } },
+    field('Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' })),
+    field('Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
+    error, h('button', { class: 'btn primary big' }, 'Sign in')));
 }
 
+// The first device of all, or a new token, still needs this once.
 export function connectForm(done) {
   const error = h('p', { class: 'error', role: 'alert' });
   return h('form', { onsubmit: async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     const button = e.target.querySelector('button');
-    const next = { owner: f.get('owner').trim(), repo: f.get('repo').trim(), token: f.get('token').trim() };
     error.textContent = 'Checking…';
     button.disabled = true;
     try {
-      await checkRepo(next);
-      app.cfg = next;
-      keep(KEY.sync, next);
-      await sync();
+      await connectTo({ owner: f.get('owner').trim(), repo: f.get('repo').trim(), token: f.get('token').trim() });
       done();
-      readApps(true);
     } catch (err) {
       error.textContent = err instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : err.message;
       button.disabled = false;
@@ -194,25 +237,17 @@ export function connectForm(done) {
   } },
   field('GitHub username', h('input', { name: 'owner', required: true, value: app.cfg?.owner ?? 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
   field('Private data repository', h('input', { name: 'repo', required: true, value: app.cfg?.repo ?? 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
-  field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'On a device that is already connected, open Settings, Sync, and press “Copy token”. It stays on this device and is never part of your goals file.'),
+  field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'Only for setting up the very first device, or replacing an expired token.'),
   error, h('button', { class: 'btn primary big' }, 'Connect'));
 }
 
-export const copyToken = () => h('button', { type: 'button', class: 'btn', onclick: async () => {
-  try {
-    await navigator.clipboard.writeText(app.cfg.token);
-    toast('Token copied. Paste it on your other device.');
-  } catch {
-    toast('This browser did not allow copying.');
-  }
-} }, 'Copy token');
-
 const syncPage = () => h('div', { class: 'grid2' },
   card('Sync between devices', h('p', { class: 'muted', 'data-status': true }, app.status),
-    app.cfg ? [h('p', {}, `Connected to ${app.cfg.owner}/${app.cfg.repo}.`), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sync() }, 'Sync now'),
-      copyToken(), removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; app.problem = ''; app.synced = false; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); })),
-      h('p', { class: 'muted' }, 'To connect another device, press Copy token here, then paste it there. An iPhone and a Mac with the same Apple Account share what you copy. Treat the token like a password.')]
-      : connectForm(() => on.change())),
+    app.cfg ? [h('p', {}, app.cfg.account === 'shared' ? 'To add a device, open Resolutions there and sign in with your Lexium email and password.' : 'Sign in here once, and your other devices only need to sign in too.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sync() }, 'Sync now'),
+      h('button', { class: 'btn', onclick: signInDialog }, app.cfg.account === 'shared' ? 'Sign in again' : 'Sign in'),
+      removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; app.problem = ''; app.synced = false; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); }))]
+      : signInForm(toast),
+    h('details', {}, h('summary', {}, 'Use an access token instead'), connectForm(() => on.change()))),
   app.cfg && appsCard());
 
 function appsCard() {
@@ -270,7 +305,7 @@ const deviceDialog = (d, here, out) => formDialog('Change device', d.kind, field
   } });
 
 const code = (label, name, auto) => field(label, h('input', { name, type: 'password', inputmode: 'numeric', required: true, maxlength: 8, autocomplete: auto }));
-const passcodeDialog = () => formDialog('Change passcode', null, [code('Passcode now', 'old', 'current-password'), code('New passcode', 'code', 'new-password'), code('New passcode again', 'again', 'new-password')], { save: 'Change passcode', onsave: async (f) => {
+const passcodeDialog = () => formDialog('Change passcode', null, [code('Passcode now', 'old', 'off'), code('New passcode', 'code', 'off'), code('New passcode again', 'again', 'off')], { save: 'Change passcode', onsave: async (f) => {
   const problem = await access.tryPasscode(f.get('old'));
   if (problem) return problem;
   if (!access.isPasscode(f.get('code'))) return 'Use 4 to 8 digits.';
