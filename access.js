@@ -83,8 +83,9 @@ const PAUSE = 5 * 60000;
 let lastUse = 0;
 let used = 0;
 export function noteUse() {
-  if (!isOpen()) return;
   const at = Date.now();
+  if (at - lastUse < 1000) return; // Scrolling calls this many times a second.
+  if (!isOpen()) return;
   if (at - lastUse > IDLE) startSession();
   else if (at - lastUse < PAUSE) used += at - lastUse;
   lastUse = at;
