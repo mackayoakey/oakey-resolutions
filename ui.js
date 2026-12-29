@@ -144,7 +144,11 @@ export function toast(text, undo) {
 
 // ---------- chart labels: anything with data-tip shows it on hover, focus or tap ----------
 
+// While the page scrolls, things pass under a still pointer. That is not someone pointing at them.
+let scrolledAt = 0;
+export const isScrolling = () => Date.now() - scrolledAt < 200;
 const showTip = (e) => {
+  if (e.type === 'pointerover' && isScrolling()) return;
   const at = e.target.closest?.('[data-tip]');
   const tip = $('tip');
   tip.hidden = !at;
@@ -157,7 +161,9 @@ const showTip = (e) => {
   tip.style.top = `${top < 8 ? r.bottom + 6 : top}px`;
 };
 for (const type of ['pointerover', 'focusin', 'pointerdown']) document.addEventListener(type, showTip);
-addEventListener('scroll', () => ($('tip').hidden = true), { passive: true, capture: true });
+// At the top or the bottom the page stands still, but the fingers may still be moving.
+for (const type of ['wheel', 'touchmove']) addEventListener(type, () => { scrolledAt = Date.now(); }, { passive: true, capture: true });
+addEventListener('scroll', () => { scrolledAt = Date.now(); if (!$('tip').hidden) $('tip').hidden = true; }, { passive: true, capture: true });
 
 // ---------- drag and drop ----------
 // Works with a mouse, a finger, and the arrow keys. Items are children of a list element, and move between any of the

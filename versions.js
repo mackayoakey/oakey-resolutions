@@ -1,6 +1,9 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '1.9.1', date: '2026-12-29', changes: [
+    'Smoother scrolling: the page no longer redraws itself while you scroll, and only does so when something changed',
+  ] },
   { version: '1.9.0', date: '2026-12-29', changes: [
     'Goals can follow Lexium: words known, learned and read, pages, and books finished, for each language and all together. Settings, Sync shows whether it can be read',
   ] },

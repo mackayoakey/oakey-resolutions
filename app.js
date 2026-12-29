@@ -8,7 +8,7 @@ import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js'
 import { categoryEditor, notice, settingsScreen, shortcutsDialog } from './settings.js';
 import { journalScreen } from './month.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
-import { $, date, drag, h, icon, menuButton, menuIsOpen, pct } from './ui.js';
+import { $, date, drag, h, icon, isScrolling, menuButton, menuIsOpen, pct } from './ui.js';
 import { catchUpDialog, updateDialog } from './update.js';
 
 const NAV = { board: 'Board', goals: 'Goals', charts: 'Charts', orbit: 'Orbit', settings: 'Settings' };
@@ -71,7 +71,11 @@ function page() {
     board && h('div', { class: 'row under' }, h('button', { class: 'btn quiet', onclick: () => blockDialog() }, 'Add a block'), autoButton()))];
 }
 
+// What the last drawing depended on besides the data: the date, and whether the passcode was needed.
+const state = () => `${today()} ${access.isOpen()}`;
+let drawn = '';
 function draw() {
+  drawn = state();
   const from = document.activeElement;
   const label = from?.getAttribute('aria-label');
   const closed = gate(asked, draw);
@@ -94,10 +98,10 @@ function draw() {
   if (app.data.onboarded) celebrate();
 }
 
-// Changes from a sync wait while the person is typing, dragging, or in a dialog.
+// Changes from a sync wait while the person is typing, scrolling, dragging, or in a dialog.
 let waiting = false;
 const typing = () => { const el = document.activeElement; return el?.matches?.('input:not([type=radio]), textarea, select') && Boolean(el.closest('#app') && el.value); };
-const busy = () => drag.active || menuIsOpen() || $('dialog').open || $('cheer').open || typing();
+const busy = () => isScrolling() || drag.active || menuIsOpen() || $('dialog').open || $('cheer').open || typing();
 on.change = (quiet) => {
   if ($('dialog').open || (quiet && busy())) waiting = true;
   else draw();
@@ -111,6 +115,8 @@ const update = () => { if (newer && !busy() && !document.body.classList.contains
 $('dialog').addEventListener('close', catchUp);
 $('cheer').addEventListener('close', () => { draw(); catchUp(); });
 document.addEventListener('focusout', catchUp);
+let settle;
+for (const type of ['scroll', 'wheel', 'touchmove']) addEventListener(type, () => { clearTimeout(settle); settle = setTimeout(catchUp, 260); }, { passive: true, capture: true });
 document.addEventListener('pointerup', () => setTimeout(catchUp, 50));
 
 // Shortcuts work when nothing is being typed and no window is open. Settings lists them.
@@ -132,7 +138,10 @@ addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
 
 const refresh = async () => {
   await sync();
-  if (!asked) { asked = true; draw(); }
+  if (!asked) {
+    asked = true;
+    if (document.body.classList.contains('closed')) draw(); // Only the passcode screen waits for this.
+  }
   await readApps();
 };
 document.addEventListener('visibilitychange', () => {
@@ -140,7 +149,7 @@ document.addEventListener('visibilitychange', () => {
   update();
   // The 30 days may have ended, or the date may have changed, while the app was in the background.
   if (access.isOpen()) access.startSession();
-  on.change(true);
+  if (state() !== drawn) on.change(true);
   refresh();
   navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
 });

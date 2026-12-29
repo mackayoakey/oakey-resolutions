@@ -137,7 +137,10 @@ export function readApps(force) {
   return (reading ??= readAppsOnce().finally(() => (reading = null)));
 }
 
+// What the screens show of the other apps, without the time each was read.
+const seen = () => JSON.stringify(Object.entries(app.apps).map(([id, a]) => [id, a.metrics, a.error, a.note]));
 async function readAppsOnce() {
+  const before = seen();
   await Promise.all(Object.keys(READ).map(async (id) => {
     const tried = Date.now();
     try {
@@ -151,11 +154,12 @@ async function readAppsOnce() {
   }));
   if (!app.cfg) return;
   keep(KEY.apps, app.apps); // If there is no room, it is read again next time.
-  if (applyFeeds()) {
+  const changed = applyFeeds();
+  if (changed) {
     store();
     sync();
   }
-  on.change(true);
+  if (changed || seen() !== before) on.change(true); // Nothing new means nothing to draw.
 }
 
 // ---------- syncing ----------
