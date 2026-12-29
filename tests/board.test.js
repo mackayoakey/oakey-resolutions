@@ -52,49 +52,43 @@ test('the board waits for enough goals, unless the person already arranged one',
   assert.equal(core.hasBoard(data({ goals: [goal('g')], blocks: [{ id: 'block:year', of: 'year', order: 0, updatedAt: 1 }] }), 2027), true);
 });
 
-test('an arranged board keeps its order, and new goals join after the last goal', () => {
+const STANDARD = ['year', 'standing', 'week', 'categories', 'heat', 'months'];
+
+test('the board is about the year, with tiles for one goal only where they were added', () => {
   const d = data({ goals: [goal('g'), goal('h')] });
-  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['year', 'catchup', 'heat', 'goal:g', 'goal:h', 'goals']);
-  d.blocks = ['goal:h', 'goals', 'year', 'goal:g', 'catchup'].map((of, i) => ({ id: `block:${of}`, of, order: i * 10, updatedAt: 1 }));
-  d.blocks.push({ id: 'block:heat', of: 'heat', order: 1, deleted: true, updatedAt: 1 }, { id: 'x', of: 'goal:gone', order: 1, updatedAt: 1 });
-  d.goals.push(goal('new'));
-  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['goal:h', 'goals', 'year', 'goal:g', 'goal:new', 'catchup']);
-  // Handing it back brings the standard board, with what was removed.
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), STANDARD);
+  d.blocks = [{ id: 'block:goal:h', of: 'goal:h', order: -200, updatedAt: 1 }, { id: 'x', of: 'goal:gone', order: 1, updatedAt: 1 }, { id: 'block:heat', of: 'heat', order: null, deleted: true, updatedAt: 1 }];
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['goal:h', ...STANDARD.filter((x) => x !== 'heat')]);
+});
+
+test('an arranged board keeps its order until it is handed back', () => {
+  const d = data({ goals: [goal('g')] });
+  d.blocks = ['week', 'months', 'year', 'heat', 'standing', 'categories'].map((of, i) => ({ id: `block:${of}`, of, order: i * 10, updatedAt: 1 }));
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['week', 'months', 'year', 'heat', 'standing', 'categories']);
+  // A tile that was only moved keeps its standard size.
+  assert.equal(core.blocks(d, 2027).find((b) => b.of === 'categories').size, 'full');
   d.blocks = d.blocks.map((b) => ({ ...b, auto: true }));
   assert.equal(core.isArranged(d), false);
-  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['year', 'catchup', 'heat', 'goal:g', 'goal:h', 'goal:new', 'goals']);
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), STANDARD);
 });
 
-test('changing or removing one tile leaves the board arranging itself', () => {
-  const d = data({ goals: ['g', 'h', 'i', 'j'].map((x) => goal(x)) });
-  d.blocks = [{ id: 'block:goal:h', of: 'goal:h', size: 'large', chart: 'line', order: null, updatedAt: 1 }, { id: 'block:heat', of: 'heat', order: null, deleted: true, updatedAt: 1 }];
-  assert.equal(core.isArranged(d), false);
-  const now = core.blocks(d, 2027);
-  assert.deepEqual(now.map((b) => b.of), ['year', 'catchup', 'goal:g', 'goal:h', 'goal:i', 'goal:j', 'goals']);
-  assert.equal(now[3].chart, 'line');
-});
-
-test('with many goals, each category keeps a tile and finished goals give theirs up', () => {
-  const cats = ['a', 'b', 'c'].map((id, order) => ({ id, name: id, order, updatedAt: 1 }));
-  const goals = [...Array(12)].map((_, i) => goal(`a${i}`, { order: i })).concat(goal('b0', { categoryId: 'b', order: 50 }), goal('c0', { categoryId: 'c', order: 60 }));
-  const d = data({ categories: cats, goals, entries: [entry('a0', '2027-01-05', 100)] });
-  const of = core.blocks(d, 2027).map((b) => b.of);
-  const tiles = of.filter((x) => x.startsWith('goal:'));
-  assert.equal(tiles.length, core.GOAL_TILES);
-  assert.ok(tiles.includes('goal:b0') && tiles.includes('goal:c0') && !tiles.includes('goal:a0'));
-  assert.ok(of.includes('categories'));
-  // Choosing a category shows that category's own goals.
-  assert.deepEqual(core.blocks(d, 2027, (g) => g.categoryId === 'b').filter((b) => b.of.startsWith('goal:')).map((b) => b.of), ['goal:b0']);
+test('each month shows how far the goals moved in it, and the last week what was logged each day', () => {
+  const d = data({ goals: [goal('g', { target: 100 })], entries: [entry('g', '2027-01-05', 10), entry('g', '2027-03-02', 30), entry('g', '2027-03-04', 5)] });
+  const ix = core.index(d);
+  const list = core.gains(ix, ix.goals, 2027, '2027-03-05').map((v) => v == null ? null : Math.round(v * 100));
+  assert.deepEqual(list, [10, 0, 35, ...Array(9).fill(null)]);
+  assert.deepEqual(core.gains(ix, ix.goals, 2027, '2026-12-29'), Array(12).fill(null));
+  const week = core.lastWeek(ix, ix.goals, 2027, '2027-03-05');
+  assert.deepEqual([week.length, week[0].date, week[6].date, week.map((x) => x.list.length).join('')], [7, '2027-02-27', '2027-03-05', '0001010']);
 });
 
 test('parts are read from lines, with or without a number', () => {
   assert.deepEqual(core.readParts('Gospels 89\n\nBook the venue\nCar: $1,200'), [{ title: 'Gospels', target: 89 }, { title: 'Book the venue', target: null }, { title: 'Car', target: 1200 }]);
 });
 
-test('ideas are copied by list and kind, numbered through, with their lines kept', () => {
-  const i = (text, kind) => ({ text, kind });
-  const text = core.ideasText([['Sooner', [i('Slow chart', 'fix'), i('Map\nof runs', 'new')]], ['Later', []]], { version: '1', date: 'today' });
-  assert.match(text, /## Sooner\n\n### New\n\n1\. Map\n {3}of runs\n\n### Fix\n\n2\. Slow chart\n$/);
+test('ideas are copied by list, numbered through, with their lines kept', () => {
+  const text = core.ideasText([['Sooner', [{ text: 'Map\nof runs', kind: 'new' }, { text: 'Slow chart' }]], ['Later', []]], { version: '1', date: 'today' });
+  assert.match(text, /## Sooner\n\n1\. Map\n {3}of runs\n2\. Slow chart\n$/);
   assert.doesNotMatch(text, /Later/);
 });
 

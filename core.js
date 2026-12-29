@@ -263,10 +263,9 @@ export function byMonth(ix, goal, year, today) {
 
 // ---------- the board ----------
 // The board arranges itself: the standard tiles below are worked out each time, never saved. A saved block with the same id
-// replaces one, and a deleted one hides it, so two devices never make doubles. Once the person has moved a tile, the
-// order they made is kept, and only new goals are added to it.
+// replaces one, and a deleted one hides it, so two devices never make doubles. Tiles for one goal or category are only there
+// when the person adds them.
 export const BOARD_AT = 4; // The board appears once a year has this many goals.
-export const GOAL_TILES = 8; // At most this many goals get a tile of their own. Every goal is in the "All goals" table.
 
 const savedBlocks = (data) => new Map((data.blocks ?? []).filter((b) => !b.auto).map((b) => [b.id, b]));
 export const isArranged = (data) => [...savedBlocks(data).values()].some((b) => !b.deleted && b.order != null && b.id === `block:${b.of}`);
@@ -281,50 +280,30 @@ export function mindful(ix, goals, today) {
     .sort((a, b) => a.last.localeCompare(b.last) || a.turn - b.turn).map((x) => x.g);
 }
 
-// The goals that get a tile: open ones before finished ones, taking turns between categories so that none is left out.
-export function pick(ix, goals, room) {
-  const groups = new Map();
-  for (const g of goals) groups.set(g.categoryId, [...(groups.get(g.categoryId) ?? []), g]);
-  const turn = new Map([...groups.values()].flatMap((list) => list.map((g, i) => [g, i])));
-  const done = (g) => (progressAt(ix, g) >= 1 ? 1 : 0);
-  const chosen = new Set([...goals].sort((a, b) => done(a) - done(b) || turn.get(a) - turn.get(b)).slice(0, Math.max(0, room)));
-  return goals.filter((g) => chosen.has(g));
-}
-
-// only limits the board to some goals, for when a category is chosen.
-export function blocks(data, year, only = () => true) {
-  const ix = index(data);
+export function blocks(data, year) {
   const saved = savedBlocks(data);
-  const arranged = isArranged(data);
-  const place = new Map(categories(data).map((c, i) => [c.id, i]));
-  const rank = (g) => place.get(g.categoryId) ?? place.size;
-  const top = goalsOf(data, year).filter((g) => !g.parentId && only(g)).sort((a, b) => rank(a) - rank(b));
-  const own = (g) => saved.get(`block:goal:${g.id}`);
-  const kept = top.filter((g) => own(g) && !own(g).deleted);
-  const free = top.filter((g) => !own(g));
-  const added = pick(ix, measured(ix, free), GOAL_TILES - kept.length);
-  // On an arranged board, a new goal goes after the last goal that has a place.
-  const orders = kept.map((g) => own(g).order).filter((o) => o != null);
-  const end = !arranged ? 100000 : orders.length ? Math.max(...orders) : (saved.get('block:goals')?.order ?? 900000) - 1;
-  // Goals with parts have the tallest tiles, so they come first and the rest pack beside them.
-  const goals = top.filter((g) => kept.includes(g) || added.includes(g)).sort((a, b) => (ix.kids(a.id).length ? 0 : 1) - (ix.kids(b.id).length ? 0 : 1) || rank(a) - rank(b));
-  const main = new Map(categories(data).map((c) => [c.id, c.parentId ?? c.id]));
-  const many = !arranged && top.length > GOAL_TILES && new Set(top.map((g) => main.get(g.categoryId))).size > 1;
-  const standard = [
-    { of: 'year', size: 'large', order: -100 },
-    { of: 'catchup', size: 'wide', order: -90 },
-    { of: 'heat', size: 'wide', order: -80 },
-    ...(top.some((g) => isMind(ix, g)) ? [{ of: 'mind', size: 'wide', order: arranged ? end + 0.0005 : -75 }] : []),
-    ...(many ? [{ of: 'categories', size: 'tall', order: -70 }] : []),
-    ...goals.map((g, i) => ({ of: `goal:${g.id}`, chart: 'auto', order: end + (i + 1) / 1000 })),
-    { of: 'goals', size: 'full', order: 900000 },
-  ].map((b) => ({ id: `block:${b.of}`, ...b }));
+  const known = new Set(categories(data).map((c) => c.id));
+  const here = new Set(goalsOf(data, year).filter((g) => !g.parentId).map((g) => `goal:${g.id}`));
+  const standard = [['year', 'large'], ['standing', 'wide'], ['week', 'wide'], ['categories', 'full'], ['heat', 'wide'], ['months', 'wide']]
+    .map(([of, size], i) => ({ id: `block:${of}`, of, size, order: i - 100 }));
   const ids = new Set(standard.map((b) => b.id));
-  const here = new Set(top.map((g) => `goal:${g.id}`));
-  const shown = (b) => !b.deleted && (b.of.startsWith('goal:') ? here.has(b.of) : !b.of.startsWith('category:') || place.has(b.of.slice(9)));
-  const over = (b) => { const mine = saved.get(b.id); return { ...b, ...mine, order: mine?.order ?? b.order }; };
+  const shown = (b) => !b.deleted && (b.of.startsWith('goal:') ? here.has(b.of) : !b.of.startsWith('category:') || known.has(b.of.slice(9)));
+  const over = (b) => { const mine = saved.get(b.id); return { ...b, ...mine, size: mine?.size ?? b.size, order: mine?.order ?? b.order }; };
   return [...standard.map(over), ...[...saved.values()].filter((b) => !ids.has(b.id)).map((b) => ({ ...b, order: b.order ?? 0 }))]
     .filter(shown).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
+// How far these goals moved in each month, as a share of all there is to do. null is still to come.
+export function gains(ix, list, year, today) {
+  const goals = measured(ix, list);
+  const at = (day) => average(goals.map((g) => progressAt(ix, g, day)));
+  const ends = [`${year - 1}-12-31`, ...Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}-31`)].map((d, i) => (i && `${year}-${pad(i)}` > today.slice(0, 7) ? null : at(d)));
+  return ends.slice(1).map((v, i) => (v == null ? null : v - ends[i]));
+}
+// The last seven days, oldest first: [{ date, list }].
+export function lastWeek(ix, goals, year, today) {
+  const acts = activity(ix, goals, year);
+  return Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((date) => ({ date, list: acts.get(date) ?? [] }));
 }
 
 // Picks one size for each tile from those it may have, so that the fewest cells of a four-column board stay empty, and
@@ -355,7 +334,6 @@ export function fill(choices) {
 
 // ---------- ideas ----------
 
-export const IDEA_KINDS = { new: 'New', change: 'Improve', fix: 'Fix' };
 export const ideas = (data, when) => alive(data.ideas ?? []).filter((i) => (when === 'sent' ? i.sentAt : !i.sentAt && i.when === when)).sort(byOrder);
 
 // The text to paste into Claude. Longer ideas keep their lines, indented under their number.
@@ -367,16 +345,11 @@ export function ideasText(groups, { version, date }) {
     `From the Ideas list in my goal tracking app (version ${version}, copied ${date}). The code is in the GitHub repository mackayoakey/oakey-resolutions.`,
   ];
   for (const [title, list] of parts) {
-    lines.push('', `## ${title}`);
-    for (const [kind, label] of Object.entries(IDEA_KINDS)) {
-      const mine = list.filter((i) => i.kind === kind);
-      if (!mine.length) continue;
-      lines.push('', `### ${label}`, '');
-      for (const i of mine) {
-        n += 1;
-        const mark = `${n}. `;
-        lines.push(mark + i.text.trim().split('\n').join(`\n${' '.repeat(mark.length)}`));
-      }
+    lines.push('', `## ${title}`, '');
+    for (const i of list) {
+      n += 1;
+      const mark = `${n}. `;
+      lines.push(mark + i.text.trim().split('\n').join(`\n${' '.repeat(mark.length)}`));
     }
   }
   return `${lines.join('\n')}\n`;
