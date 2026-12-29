@@ -3,7 +3,7 @@ import * as core from './core.js';
 import * as charts from './charts.js';
 import { app, appOf, categoryName, categoryOptions, on, put, save, scope, today } from './store.js';
 import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, num, options, pct, removeButton, sortable, toast, withUnit, MONTHS } from './ui.js';
-import { GROUPS, groupOf, updateDialog } from './update.js';
+import { GROUPS, catchUpDialog, groupOf, updateDialog, waiting } from './update.js';
 import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, lastNote, logButton, paceText, scaleOf, whereText } from './goals.js';
 
 const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
@@ -78,7 +78,8 @@ function week(view, _, ix) {
   const days = core.lastWeek(ix, view.every, app.year, today());
   const n = days.reduce((sum, d) => sum + d.list.length, 0);
   const moved = new Set(days.flatMap((d) => d.list.map((x) => x.goal.id))).size;
-  return [h('p', { class: 'figure' }, h('strong', {}, n), h('span', { class: 'muted' }, n ? `${n === 1 ? 'update' : 'updates'} on ${moved} ${moved === 1 ? 'goal' : 'goals'}` : 'updates')),
+  const left = waiting(ix).length;
+  return [h('div', { class: 'between weektop' }, h('p', { class: 'figure' }, h('strong', {}, n), h('span', { class: 'muted' }, n ? `${n === 1 ? 'update' : 'updates'} on ${moved} ${moved === 1 ? 'goal' : 'goals'}` : 'updates')), left > 0 && h('button', { class: 'btn primary', 'aria-label': `Catch up on ${left} ${left === 1 ? 'goal' : 'goals'}, one at a time`, onclick: () => catchUpDialog() }, 'Catch up')),
     charts.columns(days.map((d) => ({ v: d.list.length, name: date(d.date, { weekday: 'short', month: undefined, day: undefined }), tip: `${date(d.date)}: ${d.list.length} ${d.list.length === 1 ? 'update' : 'updates'}`, now: d.date === today() })), 'Updates by day')];
 }
 
