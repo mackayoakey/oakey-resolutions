@@ -31,6 +31,7 @@ export const app = {
   // What was last read from the other apps, by app: { at, metrics, error }. Kept so the goal form works offline.
   apps: load(KEY.apps) ?? {},
   status: '',
+  problem: '', // why the last sync failed, unless it was only offline
   synced: false, // whether a sync has finished since the app was opened
   // Late in December people plan the next year, so the app opens on it.
   year: now.getMonth() === 11 && now.getDate() >= 15 ? now.getFullYear() + 1 : now.getFullYear(),
@@ -178,9 +179,12 @@ async function syncOnce() {
         if (![409, 422].includes(e.status) || attempt >= 3) throw e;
       }
     }
+    app.problem = '';
     setStatus('Synced');
   } catch (e) {
-    setStatus(navigator.onLine === false || e instanceof TypeError ? 'Offline. Saved on this device' : e.message);
+    const offline = navigator.onLine === false || e instanceof TypeError;
+    app.problem = offline ? '' : e.message;
+    setStatus(offline ? 'Offline. Saved on this device' : e.message);
   }
 }
 

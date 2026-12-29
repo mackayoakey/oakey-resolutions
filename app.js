@@ -5,7 +5,7 @@ import { celebrate } from './celebrate.js';
 import * as core from './core.js';
 import { gate } from './gate.js';
 import { goalDialog, goalScreen, goalsScreen } from './goals.js';
-import { categoryEditor, settingsScreen } from './settings.js';
+import { categoryEditor, copyToken, notice, settingsScreen } from './settings.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, date, drag, h, icon, pct } from './ui.js';
 
@@ -18,10 +18,11 @@ const place = () => {
 };
 
 function onboarding() {
-  return h('section', { class: 'gate card' }, h('h1', {}, 'What do you want goals in?'),
+  return h('section', { class: 'gate card' }, h('div', { 'data-notice': true }), h('h1', {}, 'What do you want goals in?'),
     h('p', { class: 'muted' }, 'Make your own categories, such as Languages, Fitness or Faith. You can change them at any time.'),
     categoryEditor(),
-    h('button', { class: 'btn primary big', disabled: !core.categories(app.data).length, onclick: () => { app.data.onboarded = true; location.hash = '#/'; save(); goalDialog(); } }, 'Continue'));
+    h('button', { class: 'btn primary big', disabled: !core.categories(app.data).length, onclick: () => { app.data.onboarded = true; location.hash = '#/'; save(); goalDialog(); } }, 'Continue'),
+    app.cfg && [h('p', { class: 'muted' }, 'Already made goals on another device? Press Connect there and paste your token. They will show up here within a minute.'), copyToken()]);
 }
 
 const yearPicker = () => h('div', { class: 'year' },
@@ -50,6 +51,7 @@ function page() {
     !goal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
       tab === 'board' && h('button', { class: 'btn white addblock', onclick: () => blockDialog() }, 'Add a block'),
       h('button', { class: 'btn primary newgoal', 'aria-label': 'New goal', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal'))]),
+    h('div', { 'data-notice': true }),
     filter && filters('chips phone'),
     goal ? goalScreen(goal) : screens[tab](),
     tab === 'board' && h('button', { class: 'addmore', onclick: () => blockDialog() }, 'Add a block'))];
@@ -63,6 +65,7 @@ function draw() {
   document.body.classList.toggle('closed', Boolean(closed) || !app.data.onboarded);
   $('app').replaceChildren(...body.flat(3).filter(Boolean));
   waiting = false;
+  showNotice();
   if (closed) {
     // Nothing of the goals stays behind the passcode.
     $('dialog').close();
@@ -79,13 +82,14 @@ function draw() {
 
 // Changes from a sync wait while the person is typing, dragging, or in a dialog.
 let waiting = false;
-const typing = () => { const el = document.activeElement; return el?.matches?.('input:not([type=radio]), textarea, select') && Boolean(el.closest('#app')); };
+const typing = () => { const el = document.activeElement; return el?.matches?.('input:not([type=radio]), textarea, select') && Boolean(el.closest('#app') && el.value); };
 const busy = () => drag.active || $('dialog').open || $('cheer').open || typing();
 on.change = (quiet) => {
   if ($('dialog').open || (quiet && busy())) waiting = true;
   else draw();
 };
-on.status = (text) => { for (const el of document.querySelectorAll('[data-status]')) el.textContent = text; };
+const showNotice = () => { for (const el of document.querySelectorAll('[data-notice]')) el.replaceChildren(...[notice()].filter(Boolean)); };
+on.status = (text) => { for (const el of document.querySelectorAll('[data-status]')) el.textContent = text; showNotice(); };
 const catchUp = () => setTimeout(() => { if (waiting && !busy()) draw(); });
 // A new version is used at once when nothing is going on, or else the next time the app comes to the front.
 let newer = false;
@@ -114,6 +118,8 @@ document.addEventListener('visibilitychange', () => {
 for (const type of ['pointerdown', 'keydown', 'scroll']) addEventListener(type, () => access.noteUse(), { passive: true, capture: true });
 addEventListener('pagehide', () => access.pauseSession());
 addEventListener('online', refresh);
+// Changes made on another device show up within a minute while the app is in front.
+setInterval(() => { if (!document.hidden && navigator.onLine) refresh(); }, 60000);
 
 if (access.isOpen()) access.startSession();
 draw();

@@ -163,6 +163,14 @@ function generalPage() {
 
 // ---------- Sync and connected apps ----------
 
+// A device that is not connected keeps its goals to itself, so every screen says so until it is.
+export function notice() {
+  if (app.cfg && !app.problem) return null;
+  const connect = () => showDialog(app.cfg ? 'Connect again' : 'Connect to your goals', null, h('p', { class: 'muted ask' }, 'Everything on this device is kept, and joined with your other devices.'), connectForm(() => { closeDialog(); toast('Connected. Your devices now share the same goals.'); }));
+  return h('div', { class: 'notice', role: 'status' }, h('p', {}, h('strong', {}, app.cfg ? 'Not syncing' : 'Only on this device'), app.cfg ? app.problem : 'Your other devices can’t see these goals until you connect.'),
+    h('button', { class: 'btn', onclick: connect }, 'Connect'));
+}
+
 export function connectForm(done) {
   const error = h('p', { class: 'error', role: 'alert' });
   return h('form', { onsubmit: async (e) => {
@@ -184,16 +192,26 @@ export function connectForm(done) {
       button.disabled = false;
     }
   } },
-  field('GitHub username', h('input', { name: 'owner', required: true, value: 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
-  field('Private data repository', h('input', { name: 'repo', required: true, value: 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
-  field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'Kept on this device only. It is never part of your goals file.'),
+  field('GitHub username', h('input', { name: 'owner', required: true, value: app.cfg?.owner ?? 'mackayoakey', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
+  field('Private data repository', h('input', { name: 'repo', required: true, value: app.cfg?.repo ?? 'oakey-resolutions-data', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' })),
+  field('Access token', h('input', { name: 'token', type: 'password', required: true, autocomplete: 'off' }), 'On a device that is already connected, open Settings, Sync, and press “Copy token”. It stays on this device and is never part of your goals file.'),
   error, h('button', { class: 'btn primary big' }, 'Connect'));
 }
+
+export const copyToken = () => h('button', { type: 'button', class: 'btn', onclick: async () => {
+  try {
+    await navigator.clipboard.writeText(app.cfg.token);
+    toast('Token copied. Paste it on your other device.');
+  } catch {
+    toast('This browser did not allow copying.');
+  }
+} }, 'Copy token');
 
 const syncPage = () => h('div', { class: 'grid2' },
   card('Sync between devices', h('p', { class: 'muted', 'data-status': true }, app.status),
     app.cfg ? [h('p', {}, `Connected to ${app.cfg.owner}/${app.cfg.repo}.`), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sync() }, 'Sync now'),
-      removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); }))]
+      copyToken(), removeButton('Disconnect', 'Disconnect this device?', () => { app.cfg = null; app.apps = {}; app.problem = ''; app.synced = false; keep(KEY.apps, null); keep(KEY.sync, null); setStatus('Only on this device'); on.change(); })),
+      h('p', { class: 'muted' }, 'To connect another device, press Copy token here, then paste it there. An iPhone and a Mac with the same Apple Account share what you copy. Treat the token like a password.')]
       : connectForm(() => on.change())),
   app.cfg && appsCard());
 
