@@ -3,7 +3,7 @@ import * as core from './core.js';
 import * as sources from './sources.js';
 import { checkRepo, readData, readOther, writeData } from './github.js';
 
-const VERSION = '0.2';
+const VERSION = '0.2.1';
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
 const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps' };
 
