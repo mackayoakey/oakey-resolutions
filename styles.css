@@ -313,12 +313,13 @@ main > section > .goallist, .subcategory { margin-bottom: 14px; }
 .goallist { display: grid; gap: 8px; min-height: 48px; border-radius: 10px; }
 .goallist:empty { border: 2px dashed var(--h1); }
 .goal { padding: 10px 16px 10px 4px; }
-.goalrow { display: grid; grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 1.2fr) 56px 92px; gap: 6px 14px; align-items: center; }
+.goalrow { display: grid; grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 1.2fr) 56px 92px 36px; gap: 6px 14px; align-items: center; }
 .goalrow .name { text-decoration: none; }
 .goalrow .name strong, .goalrow .name span { display: block; }
 .goalrow .name span, .goalrow .how span { font-size: 14px; }
 .goalrow .pct { text-align: right; font-size: 18px; }
 .goalrow > :last-child { justify-self: end; }
+.untrack { grid-row: 1; grid-column: 6; color: var(--muted); }
 summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
 summary::before { content: '›'; font-size: 20px; transition: transform .15s; }
 details[open] > summary::before { transform: rotate(90deg); }
@@ -728,6 +729,7 @@ kbd { display: inline-block; min-width: 28px; padding: 2px 8px; border-radius: 6
   .goalrow .how { grid-column: 2 / 3; }
   .goalrow .pct { grid-row: 1; grid-column: 3; }
   .goalrow > :last-child { align-self: end; }
+  .untrack { grid-row: 2; grid-column: 1; align-self: end; }
   .goal details { padding-left: 14px; }
   .addsub { margin-left: 40px; }
   .subcategory { padding-left: 10px; }
@@ -838,3 +840,9 @@ input[type=range] { width: 100%; min-height: 44px; padding: 0; border: 0; backgr
   .thisweek > strong, .thisweek a { flex: 1 1 100%; }
   .thisweek .btn { margin-left: -14px; }
 }
+.picks h3 { margin: 0; }
+.picks .between { min-height: 44px; margin-top: 12px; }
+.actions > strong { flex: none; align-self: center; }
+.trackopt { padding: 8px 0; }
+.trackopt > span { flex: 1; }
+.asides .row { margin-top: 6px; }

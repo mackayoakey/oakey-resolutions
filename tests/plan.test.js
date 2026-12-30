@@ -124,3 +124,13 @@ test('a family link carries its goals and nothing else, and a broken one opens n
   assert.deepEqual(core.openShare(text), { ...data, goals: [{ ...data.goals[0], p: 0.512 }] });
   for (const bad of ['', 'abc', '%%%', btoa('{}')]) assert.equal(core.openShare(bad), null);
 });
+
+test('a goal that is not tracked leaves every list, but not the data', () => {
+  const list = [goal('a'), goal('off', { tracked: false }), goal('kid', { parentId: 'off' }), goal('m', { kind: 'mind' }), goal('on', { kind: 'mind', tracked: true }), goal('p', { kind: 'mind' }), goal('q', { parentId: 'p' }), goal('away', { aside: '2027-01-02', tracked: false })];
+  const ix = index(list);
+  assert.deepEqual(ix.goals.filter((g) => !g.parentId).map((g) => g.id), ['a', 'on', 'p']);
+  assert.deepEqual(ix.untracked.map((g) => g.id), ['off', 'm']);
+  assert.ok(ix.byId.get('off') && ix.kids('off').length === 1);
+  const data = { ...core.emptyData(), goals: list, blocks: [{ id: 'x', of: 'goal:off', order: 1 }, { id: 'y', of: 'goal:a', order: 2 }] };
+  assert.deepEqual(core.blocks(data, 2027).filter((b) => b.of.startsWith('goal:')).map((b) => b.of), ['goal:a']);
+});

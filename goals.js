@@ -3,7 +3,7 @@ import * as core from './core.js';
 import * as sources from './sources.js';
 import * as charts from './charts.js';
 import { KEY, app, appOf, applyFeeds, categoryName, categoryOptions, keep, load, metricOf, metrics, on, put, save, scope, today } from './store.js';
-import { asideList, bringBack, setAside, takeCard } from './plan.js';
+import { asideList, bringBack, setAside, takeCard, trackDialog, trackOne, untrackedList } from './plan.js';
 import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, menuButton, options, pct, removeButton, showDialog, sortable, toast, withUnit } from './ui.js';
 
 // ---------- how a goal reads in words ----------
@@ -290,6 +290,10 @@ export function goalDialog(goal, parent, categoryId = app.category) {
   const dates = fold('When', when, h('div', { class: 'pair' }, day('Starts', 'startDate', g.startDate ?? parent?.startDate ?? first), day('Finish by', 'due', g.due ?? parent?.due ?? `${g.year}-12-31`)));
   const count = h('span', { class: 'now' });
   const sizeRow = row2('Size', h('select', { name: 'size' }, options(Object.entries(core.SIZES).map(([k, v]) => [k, `${v.label}, ${v.note}`]), g.size ?? 'm')));
+  // A goal without a number starts out as one that is not tracked, until the person says otherwise.
+  let chose = typeof g.tracked === 'boolean';
+  const tracked = h('input', { type: 'checkbox', name: 'tracked', checked: goal ? core.isTracked(goal, app.data.goals) : true, onchange: () => { chose = true; } });
+  const trackRow = !g.parentId && h('label', { class: 'opt trackopt' }, h('span', {}, 'Track this goal', h('small', {}, 'Off: it stays out of the board, Orbit and Charts')), tracked);
   const parts = !goal && !parent && fold('Sub-goals', count, h('div', { class: 'field' },
     h('textarea', { name: 'parts', rows: 4, 'aria-label': 'Sub-goals, one on each line', placeholder: 'One on each line, such as\nGospels 89\nActs 28', oninput: () => { mine(); show(); } }),
     h('small', {}, 'A number at the end is how many it has. Leave it off for a step you check off.')));
@@ -313,6 +317,7 @@ export function goalDialog(goal, parent, categoryId = app.category) {
   // Fits the window to the kind of goal, and says in words what it comes to.
   const show = () => {
     if (!hasKids) showKind();
+    if (!chose) tracked.checked = hasKids || val('type') !== 'mind';
     const [from, to] = [val('startDate'), val('due')];
     when.textContent = from === first && to === `${g.year}-12-31` ? `All of ${g.year}` : from && to ? `${date(from)} to ${date(to, to.slice(0, 4) === String(g.year) ? {} : { year: 'numeric' })}` : '';
     count.textContent = list().length || 'None';
@@ -367,7 +372,7 @@ export function goalDialog(goal, parent, categoryId = app.category) {
     h('div', { class: 'opts' },
       !g.parentId && sizeRow,
       !g.parentId && row2('Category', h('select', { name: 'categoryId' }, h('option', { value: '' }, 'None'), options(categoryOptions(), g.categoryId))),
-      dates, parts,
+      dates, parts, trackRow,
       h('label', { class: 'opt', hidden: hasKids || (!available.length && !g.source) }, h('span', {}, 'Updates'), source))],
   { save: goal ? 'Save goal' : 'Add goal',
     extra: goal && removeButton('Delete', 'Delete it and its history?', () => {
@@ -385,8 +390,9 @@ export function goalDialog(goal, parent, categoryId = app.category) {
       if (when2.due < when2.startDate) return 'The finish date is before the start date.';
       const place = g.parentId ? g.categoryId : f.get('categoryId') || null;
       const size = f.get('size') === 'm' ? null : f.get('size'); // A sub-goal has none.
+      const kept = chose ? tracked.checked : null;
       if (hasKids) {
-        put('goals', { ...g, title: name, categoryId: place, size, ...when2 });
+        put('goals', { ...g, title: name, categoryId: place, size, tracked: kept, ...when2 });
         // Sub-goals sit in the same category as their goal.
         for (const k of core.family(core.index(app.data), goal).slice(1)) if (k.categoryId !== place) put('goals', { ...k, categoryId: place });
         return void save();
@@ -402,7 +408,7 @@ export function goalDialog(goal, parent, categoryId = app.category) {
       let goalNumber = Number(f.get('target'));
       let rate = null;
       // A fresh start may have made the target smaller than the rate comes to over the whole year.
-      const kept = goal?.rate && goal.rate.count === goalNumber && goal.rate.per === f.get('per') && goal.startDate === when2.startDate && goal.due === when2.due;
+      const same = goal?.rate && goal.rate.count === goalNumber && goal.rate.per === f.get('per') && goal.startDate === when2.startDate && goal.due === when2.due;
       if (counted) goalNumber = steps.reduce((n, p) => n + p.target, 0);
       else if (!plain(kind)) {
         if (f.get('target') === '' || (kind !== 'level' && kind !== 'limit' && goalNumber <= 0) || goalNumber < 0 && kind === 'limit') return 'Enter a number to aim for.';
@@ -412,18 +418,19 @@ export function goalDialog(goal, parent, categoryId = app.category) {
         if (linked?.lower && from <= goalNumber) return 'Lower is better for this one, so the start should be higher than the goal.';
         if (!per.hidden && f.get('per') && goalNumber > 0) {
           rate = { count: goalNumber, per: f.get('per') };
-          goalNumber = kept ? goal.target : core.rateTarget(rate, when2.startDate, when2.due);
+          goalNumber = same ? goal.target : core.rateTarget(rate, when2.startDate, when2.due);
         }
       }
       // "Read 12 books" becomes "Read 14 books" along with its number.
       if (goal && name === goal.title && !rate && goal.target !== goalNumber) name = name.replace(new RegExp(`(?<![\\d.,])${goal.target}(?![\\d.,]*\\d)`), goalNumber);
       const counts = f.get('unit').trim() || (type === 'regular' ? 'times' : '');
-      const made = put('goals', { ...g, title: name, kind, rate, size, source: f.get('source') || null, categoryId: place, start: plain(kind) ? null : from, target: plain(kind) ? null : goalNumber, unit: plain(kind) ? '' : counts, autoStart: Boolean(g.autoStart && linked && from === g.start), order: g.order ?? Date.now(), ...when2 });
+      const made = put('goals', { ...g, title: name, kind, rate, size, tracked: kept, source: f.get('source') || null, categoryId: place, start: plain(kind) ? null : from, target: plain(kind) ? null : goalNumber, unit: plain(kind) ? '' : counts, autoStart: Boolean(g.autoStart && linked && from === g.start), order: g.order ?? Date.now(), ...when2 });
       if (isList) for (const k of core.childrenOf(app.data, goal.id)) put('goals', { ...k, categoryId: place, ...when2 });
       steps.forEach((p, i) => put('goals', { year: g.year, parentId: made.id, categoryId: place, title: p.title, kind: p.target ? 'total' : 'done', source: null, start: p.target ? 0 : null, target: p.target, unit: p.target ? counts : '', order: i, ...when2 }));
       applyFeeds();
       if (!goal && !parent) unfoldFor(place);
       save();
+      if (!goal && !core.isTracked(made, app.data.goals)) toast('Added under “Not tracked”, at the bottom of Goals');
       // The goal that completes the first board says so, wherever it was added.
       if (!goal && !parent && !core.isArranged(app.data) && scope().all.length === core.BOARD_AT) toast('Your board is ready');
     } });
@@ -475,12 +482,13 @@ export function categoryMenu(c) {
     at > 0 && { label: 'Move up', run: () => moveCategory(c, -1) },
     at < beside.length - 1 && { label: 'Move down', run: () => moveCategory(c, 1) },
     { label: 'Reorder all', run: () => showDialog('Reorder categories', 'Drag them, or use the arrow keys', categoryList()) },
-    { label: 'Delete', danger: true, run: () => {
-      put('categories', { ...c, deleted: true });
-      save();
-      toast(`Deleted: ${c.name}. Its goals are kept`, () => { put('categories', { ...c, deleted: false }); save(); });
-    } },
+    { label: 'Delete', danger: true, run: () => deleteCategory(c) },
   ] });
+}
+function deleteCategory(c) {
+  put('categories', { ...c, deleted: true });
+  save();
+  toast(`Deleted: ${c.name}. Its goals are kept`, () => { put('categories', { ...c, deleted: false }); save(); });
 }
 // The categories in a short list, to drag into order. A category takes its subcategories along.
 export function categoryList(more) {
@@ -513,6 +521,7 @@ function row(ix, goal) {
       h('a', { class: 'name', href: `#/goal/${goal.id}` }, h('strong', {}, goal.title), h('span', { class: isBehind(ix, goal) ? 'behind' : 'muted' }, paceText(ix, goal))),
       h('div', { class: 'how' }, scaleOf(ix, goal), h('div', { class: 'between' }, h('span', { class: 'muted' }, whereText(ix, goal), weekText(ix, goal) && h('small', {}, weekText(ix, goal))), !unfold && !goal.source && addSub(goal, true))),
       h('strong', { class: 'pct' }, core.isMind(ix, goal) ? '' : pct(core.progressAt(ix, goal))),
+      h('button', { class: 'icon untrack', 'aria-label': `Don’t track ${goal.title}`, 'data-tip': 'Don’t track', onclick: () => trackOne(ix, goal, false) }, icon('hide', 18)),
       logButton(ix, goal)),
     unfold && h('details', { open: opened.has(goal.id), ontoggle: (e) => (e.currentTarget.open ? opened.add(goal.id) : opened.delete(goal.id)) },
       h('summary', {}, isList ? `${kids.length} on the list` : `${kids.length} ${kids.length === 1 ? 'sub-goal' : 'sub-goals'}`),
@@ -554,13 +563,15 @@ export function goalsScreen() {
   const section = (c) => {
     const own = all.filter((g) => g.categoryId === c.id);
     const subs = cats.filter((s) => s.parentId === c.id);
-    const more = [categoryMenu(c), h('button', { class: 'icon plus', 'aria-label': `Add a goal to ${c.name}`, title: `Add a goal to ${c.name}`, onclick: () => goalDialog(null, null, c.id) }, icon('plus', 18))];
+    // Nothing in it is tracked, so it may not be needed any more. Its goals stay under "Not tracked".
+    const idle = !inside(c.id).length && !subs.length ? ix.untracked.filter((g) => g.year === app.year && g.categoryId === c.id).length : 0;
+    const more = [idle > 0 && h('button', { class: 'btn quiet', 'aria-label': `Delete the category ${c.name}`, onclick: () => deleteCategory(c) }, 'Delete category'), categoryMenu(c), h('button', { class: 'icon plus', 'aria-label': `Add a goal to ${c.name}`, title: `Add a goal to ${c.name}`, onclick: () => goalDialog(null, null, c.id) }, icon('plus', 18))];
     const { open, el } = c.parentId ? { open: true, el: h('div', { class: 'cathead' }, h('h3', {}, c.name), more) } : head(c.id, c.name, inside(c.id), more);
     return h('section', { class: c.parentId ? 'subcategory' : folds ? `foldcat${open ? ' open' : ''}` : null }, el, open && [(own.length > 0 || !subs.length) && listOf(c.id, own), subs.map(section)]);
   };
   const loose = inside('none');
   const none = loose.length > 0 && (!app.category || app.category === 'none') && head('none', 'No category', loose);
-  const out = [!all.length && emptyYear(), folds && h('div', { class: 'row foldall' }, h('button', { class: 'btn quiet', onclick: () => { setOpen(tops, !every); on.change(); } }, every ? 'Close all' : 'Open all')),
+  const out = [!all.length && !ix.untracked.some((g) => g.year === app.year) && emptyYear(), folds && h('div', { class: 'row foldall' }, h('button', { class: 'btn quiet', onclick: trackDialog }, 'Choose what to track'), h('button', { class: 'btn quiet', onclick: () => { setOpen(tops, !every); on.change(); } }, every ? 'Close all' : 'Open all')),
     cats.filter((c) => (app.category ? c.id === app.category : !c.parentId)).map(section),
     none && h('section', { class: folds ? `foldcat${none.open ? ' open' : ''}` : null }, none.el, none.open && listOf('none', loose))];
   sortable(lists, { handle: '.grip', ondrop: (list, ids) => {
@@ -573,7 +584,7 @@ export function goalsScreen() {
     });
     save();
   } });
-  return [...out, asideList(ix)];
+  return [...out, untrackedList(ix), asideList(ix)];
 }
 
 export const emptyYear = () => h('section', { class: 'card empty' }, h('h2', {}, `No goals for ${app.year} yet`), h('p', { class: 'muted' }, `Add your first one. Once you have ${core.BOARD_AT}, your board makes itself.`), h('button', { class: 'btn primary', onclick: () => goalDialog() }, 'New goal'));
@@ -585,6 +596,7 @@ export function goalScreen(id) {
   const parent = ix.byId.get(goal.parentId);
   const kids = ix.kids(goal.id);
   const take = takeCard(ix, goal);
+  const off = ix.untracked.includes(goal);
   const all = core.rollup(ix, goal);
   const members = core.family(ix, goal);
   const history = members.flatMap((g) => ix.entries(g.id).map((e) => ({ g, e }))).sort((a, b) => b.e.date.localeCompare(a.e.date) || b.e.createdAt - a.e.createdAt);
@@ -596,7 +608,7 @@ export function goalScreen(id) {
   if (core.isMind(ix, goal)) {
     return [h('a', { class: 'back', href: '#/goals' }, icon('back'), 'Goals'),
       h('div', { class: 'grid2' }, h('section', { class: 'card hero' }, h('p', { class: 'muted' }, categoryName(goal.categoryId)), h('h1', {}, goal.title), h('p', {}, paceText(ix, goal)), lastNote(ix, goal),
-        h('div', { class: 'actions row' }, logButton(ix, goal), h('button', { class: 'btn', onclick: () => goalDialog(goal) }, 'Edit'), !goal.parentId && (goal.aside ? h('button', { class: 'btn', onclick: () => bringBack(goal) }, 'Bring back') : h('button', { class: 'btn quiet', onclick: () => setAside(goal) }, 'Set aside')))),
+        h('div', { class: 'actions row' }, logButton(ix, goal), h('button', { class: 'btn', onclick: () => goalDialog(goal) }, 'Edit'), off && h('button', { class: 'btn', onclick: () => trackOne(ix, goal, true) }, 'Track this goal'), !goal.parentId && !off && (goal.aside ? h('button', { class: 'btn', onclick: () => bringBack(goal) }, 'Bring back') : h('button', { class: 'btn quiet', onclick: () => setAside(goal) }, 'Set aside')))),
       h('section', { class: 'card' }, h('h2', {}, 'Through the year'), charts.feelings(ix, goal, { names: true }), h('p', { class: 'muted' }, 'Darker is better. There is no score, and nothing to fall behind on.')),
       h('section', { class: 'card wide' }, h('div', { class: 'between head' }, h('h2', {}, 'Sub-goals'), h('button', { class: 'btn', onclick: () => goalDialog(null, goal) }, 'Add a sub-goal')), h('p', { class: 'muted' }, 'If part of this can be measured after all, add it here and its progress will show.')), past)];
   }
@@ -607,7 +619,7 @@ export function goalScreen(id) {
         h('p', { class: 'huge' }, charts.big(goal, kids.length || goal.kind === 'list' ? all : null, kids.length || goal.kind === 'done' ? core.progressAt(ix, goal) * (kids.length && !all ? 100 : 1) : core.valueAt(ix, goal))),
         h('p', { class: 'between' }, h('span', { class: 'muted' }, whereText(ix, goal)), h('strong', { class: isBehind(ix, goal) ? 'behind' : '' }, paceText(ix, goal))),
         scaleOf(ix, goal), weekText(ix, goal) && h('p', { class: 'muted' }, weekText(ix, goal)),
-        h('div', { class: 'actions row' }, goal.source && !kids.length ? h('p', { class: 'muted' }, `Updates by itself from ${appOf(goal)}${metricOf(goal) ? `: ${metricOf(goal).label}` : ''}`) : logButton(ix, goal), h('button', { class: 'btn', onclick: () => goalDialog(goal) }, 'Edit'), !goal.parentId && (goal.aside ? h('button', { class: 'btn', onclick: () => bringBack(goal) }, 'Bring back') : h('button', { class: 'btn quiet', onclick: () => setAside(goal) }, 'Set aside')))),
+        h('div', { class: 'actions row' }, goal.source && !kids.length ? h('p', { class: 'muted' }, `Updates by itself from ${appOf(goal)}${metricOf(goal) ? `: ${metricOf(goal).label}` : ''}`) : logButton(ix, goal), h('button', { class: 'btn', onclick: () => goalDialog(goal) }, 'Edit'), off && h('button', { class: 'btn', onclick: () => trackOne(ix, goal, true) }, 'Track this goal'), !goal.parentId && !off && (goal.aside ? h('button', { class: 'btn', onclick: () => bringBack(goal) }, 'Bring back') : h('button', { class: 'btn quiet', onclick: () => setAside(goal) }, 'Set aside')))),
       take, !take?.classList.contains('take') && (charted && h('section', { class: 'card' }, h('h2', {}, 'Through the year'), charts.line(ix, [goal], goal.year))),
       (kids.length > 0 || (!goal.source && !goal.parentId)) && h('section', { class: 'card' }, h('div', { class: 'between head' }, h('h2', {}, goal.kind === 'list' ? 'On the list' : 'Sub-goals'), h('button', { class: 'btn', onclick: () => (goal.kind === 'list' ? itemDialog(goal) : goalDialog(null, goal)) }, goal.kind === 'list' ? 'Add to the list' : 'Add a sub-goal')),
         goal.kind === 'list' ? listRows(ix, goal) : kids.length ? h('ul', { class: 'rows' }, kids.map((k) => partRow(ix, k))) : h('p', { class: 'muted' }, 'Break this goal into smaller ones, and its progress will follow them.')),

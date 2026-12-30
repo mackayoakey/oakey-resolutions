@@ -10,7 +10,7 @@ Goals are **not** in this repository: they are saved on the device and, when syn
 - `store.js`: the data in memory, saving, syncing, and reading the connected apps (`READ`)
 - `access.js`: the passcode, this device's 30 days, and log-in and session counts. `gate.js` holds its screens.
 - `app.js`: the frame, the menu, the keyboard shortcuts, and when to redraw. `update.js` is the window that updates any goal, and `month.js` has the monthly focus, the recap and the journal. `board.js`, `insight.js` (the Charts page), `goals.js`, `settings.js` and `celebrate.js` are the screens, `gallery.js` is for choosing a block by eye, `sample.js` makes up numbers for previews, `charts.js` every chart, and `ui.js` the shared pieces (forms, dialogs, drag and drop).
-- `plan.js`: seasons, starting fresh, setting a goal aside, and the slider on a goal. `share.js` makes the picture of the year and the link to the family page. `family.html` and `family.js` are that page: all it shows is in the part of the link after `#`, which is never sent to a server, so no goals are published.
+- `plan.js`: seasons, starting fresh, setting a goal aside, which goals are tracked (`isTracked` in `core.js` decides), and the slider on a goal. `share.js` makes the picture of the year and the link to the family page. `family.html` and `family.js` are that page: all it shows is in the part of the link after `#`, which is never sent to a server, so no goals are published.
 - `versions.js`: the version number and its history, shown only in Settings
 - `theme.js`: light, dark or match device. Runs before the page is drawn.
 - `sw.js`, `manifest.webmanifest`, `icons/`: install to the home screen, and open offline
