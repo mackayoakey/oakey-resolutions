@@ -54,10 +54,8 @@ small.error { color: var(--danger); }
 }
 aside { flex: 0 0 232px; padding: max(24px, env(safe-area-inset-top)) 14px 24px max(14px, env(safe-area-inset-left)); display: flex; flex-direction: column; position: sticky; top: 0; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .home { display: block; padding: 0 8px 20px; text-decoration: none; }
-/* The "o" is the sun from the icon. */
 .brand { display: inline-flex; align-items: center; gap: 11px; font-size: 24px; line-height: 1; font-weight: 800; letter-spacing: -.045em; white-space: nowrap; }
 .brand img { border-radius: 9px; }
-.brand i { display: inline-block; width: .56em; height: .56em; margin: 0 .035em 0 .05em; border-radius: 50%; background: var(--cheer); }
 aside h2 { margin: 24px 0 6px; padding: 0 12px; font-size: 14px; font-weight: 600; color: var(--side); }
 #tabs, .cats2 { display: grid; gap: 3px; }
 #tabs a, .cats2 button { min-height: 44px; padding: 6px 12px; border: 0; border-radius: 8px; background: none; display: flex; align-items: center; gap: 11px; text-decoration: none; font-weight: 500; text-align: left; }

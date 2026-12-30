@@ -59,8 +59,8 @@ export const choice = (name, list, chosen, onpick) => h('div', { class: 'choice'
 
 // ---------- dialogs ----------
 
-// The mark from the app icon beside the name, whose "o" is the same orange sun.
-export const brand = () => h('span', { class: 'brand', role: 'img', 'aria-label': 'Resolutions' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 36, height: 36 }), h('span', { 'aria-hidden': 'true' }, 'Res', h('i'), 'lutions'));
+// The mark from the app icon beside the name.
+export const brand = () => h('span', { class: 'brand', role: 'img', 'aria-label': 'Resolutions' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 36, height: 36 }), h('span', { 'aria-hidden': 'true' }, 'Resolutions'));
 
 const dialog = () => $('dialog');
 export const closeDialog = () => dialog().close();
