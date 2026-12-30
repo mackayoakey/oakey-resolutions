@@ -4,7 +4,7 @@ import * as sources from './sources.js';
 import { canRead, readData, readOther, writeData } from './github.js';
 
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
-export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open' };
+export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open', synced: 'resolutions.synced' };
 
 export const load = (key) => {
   try {
@@ -37,8 +37,22 @@ export const app = {
   year: Math.max(core.FIRST_YEAR, now.getMonth() === 11 && now.getDate() >= 15 ? now.getFullYear() + 1 : now.getFullYear()),
   category: null,
 };
-app.status = app.cfg ? 'Not synced yet' : 'Only on this device';
-export const today = () => core.toISO(new Date());
+app.syncedAt = load(KEY.synced);
+app.status = app.cfg ? syncedText() || 'Not synced yet' : 'Only on this device';
+let pretended = null;
+export const today = () => pretended?.day ?? core.toISO(new Date());
+// Draws something as if these were the goals and this were the day. Nothing is saved, and it all ends when draw() returns.
+export function pretend(data, day, draw) {
+  const real = app.data;
+  pretended = { day };
+  app.data = data;
+  try {
+    return draw();
+  } finally {
+    app.data = real;
+    pretended = null;
+  }
+}
 
 // The screens set these. change(true) means it came from a sync or another app, not from the person.
 export const on = { change() {}, status() {} };
@@ -177,7 +191,7 @@ export function sync() {
 
 async function syncOnce() {
   if (!app.cfg) return;
-  setStatus('Syncing…');
+  if (!app.syncedAt || app.problem) setStatus('Syncing…');
   try {
     for (let attempt = 0; ; attempt++) {
       const remote = await readData(app.cfg);
@@ -197,14 +211,23 @@ async function syncOnce() {
       }
     }
     app.problem = '';
-    setStatus('Synced');
+    app.syncedAt = Date.now();
+    keep(KEY.synced, app.syncedAt);
+    setStatus(syncedText());
   } catch (e) {
     const offline = navigator.onLine === false || e instanceof TypeError;
     app.problem = offline ? '' : e.message;
-    setStatus(offline ? 'Offline. Saved on this device' : e.message);
+    setStatus(offline ? `Offline. Saved on this device${app.syncedAt ? `. ${syncedText()}` : ''}` : e.message);
   }
 }
 
+// "Synced 10:32 AM", with the day when that was not today.
+function syncedText() {
+  if (!app.syncedAt) return '';
+  const at = new Date(app.syncedAt);
+  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return core.toISO(at) === core.toISO(new Date()) ? `Synced ${time}` : `Synced ${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+}
 export function setStatus(text) {
   app.status = text;
   on.status(text);
@@ -212,7 +235,7 @@ export function setStatus(text) {
 
 // What the screens draw from: the index, and this year's goals (all of them, and those in the chosen category).
 export function scope() {
-  const ix = core.index(app.data);
+  const ix = core.index(app.data, today());
   const all = ix.goals.filter((g) => g.year === app.year && !g.parentId);
   const cats = core.categories(app.data);
   // A category's goals, with those of its subcategories.

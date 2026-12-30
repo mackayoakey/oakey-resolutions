@@ -7,7 +7,7 @@ const thin = { 'vector-effect': 'non-scaling-stroke' };
 const path = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * 1000).toFixed(1)} ${((1 - y) * 1000).toFixed(1)}`).join('');
 const clamp = (n) => Math.min(1, Math.max(0, n));
 
-// A ruler: how far along, twelve ticks, and an orange line where an even pace would be.
+// How far along, and an orange line where an even pace would be.
 export function scale(p, due, label) {
   return h('div', { class: 'scale', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) },
     h('i', { css: { width: `${p * 100}%` } }), due != null && h('b', { css: { left: `${clamp(due) * 100}%` }, 'data-tip': `An even pace: ${pct(due)}` }));
@@ -22,7 +22,8 @@ export function feelings(ix, goal, { names } = {}) {
 export const bar = (p, label) => h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(p * 100) }, h('i', { css: { width: `${p * 100}%` } }));
 
 // Progress through the year against an even pace.
-export function line(ix, goals, year, { small } = {}) {
+// end is where it is heading: a dotted line from today to the last day of the year.
+export function line(ix, goals, year, { small, end } = {}) {
   const pts = core.series(ix, goals, year, today());
   const even = core.paceLine(ix, goals, year);
   const last = pts.at(-1);
@@ -35,7 +36,8 @@ export function line(ix, goals, year, { small } = {}) {
       s('svg', { viewBox: '0 0 1000 1000', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
         s('path', { class: 'grid', d: 'M0 0H1000M0 500H1000M0 1000H1000', ...thin }),
         last && s('path', { class: 'area', d: `${path(real)}L${last.x * 1000} 1000L0 1000z` }),
-        s('path', { class: 'even', d: path([[0, 0], ...even.map((p) => [p.x, p.p])]), ...thin }),
+        s('path', { class: 'even', d: path(even.map((p) => [p.x, p.p])), ...thin }),
+        last && end != null && s('path', { class: 'ahead', d: path([[last.x, last.p], [1, end]]), ...thin }),
         last && s('path', { class: 'real', d: path(real), ...thin })),
       last && h('span', { class: 'dot', css: { left: `${last.x * 100}%`, top: `${(1 - last.p) * 100}%` } }),
       !small && pts.map((p, i) => h('span', { class: 'hit', css: { left: `${(i ? (pts[i - 1].x + p.x) / 2 : 0) * 100}%`, width: `${((pts[i + 1] ? (p.x + pts[i + 1].x) / 2 : p.x + 0.01) - (i ? (pts[i - 1].x + p.x) / 2 : 0)) * 100}%` }, 'data-tip': `${date(p.date)}: ${pct(p.p)}` }))),
@@ -73,27 +75,44 @@ export function gauge(p, due, label) {
 export const dots = (now, total) => h('div', { class: 'dots', role: 'img', 'aria-label': `${num(now)} of ${total}` },
   Array.from({ length: total }, (_, i) => h('span', { class: i < Math.floor(now) ? 'on' : '' })));
 
-// A square for every day of the year. Darker means more updates. Pressing a day shows what was logged.
+// A square for every day, a column for every week, and Monday on top. The darkest is the person's own busiest kind of day, so
+// it reads the same for someone who logs twice a week and someone who logs ten things a day. Pressing a day shows it.
 export function heatmap(ix, goals, year, onday) {
   const acts = core.activity(ix, goals, year);
   const days = core.daysOf(year);
   const now = today();
-  const half = days.findIndex((d) => d.slice(5, 7) === '07');
+  const most = [...acts.values()].map((l) => l.length).sort((a, b) => a - b);
+  const top = Math.max(4, most[Math.floor(most.length * 0.95)] ?? 0);
+  const level = (n) => (n ? Math.min(4, Math.ceil((n / top) * 4)) : 0);
   const block = (list) => {
-    const lead = core.weekday(list[0]);
+    const lead = (core.weekday(list[0]) + 6) % 7;
     const weeks = Math.ceil((lead + list.length) / 7);
-    const names = list.map((d, i) => [d, i]).filter(([d]) => d.endsWith('-01'));
+    const firsts = list.map((d, i) => [d, i]).filter(([d]) => d.endsWith('-01'));
     return h('div', { class: 'heat', css: { '--weeks': weeks } },
-      h('div', { class: 'names', 'aria-hidden': 'true' }, names.map(([d, i]) => h('span', { css: { left: `${Math.ceil((lead + i) / 7) / weeks * 100}%` } }, MONTHS[Number(d.slice(5, 7)) - 1]))),
+      h('div', { class: 'names', 'aria-hidden': 'true' }, firsts.map(([d, i]) => h('span', { css: { left: `${Math.floor((lead + i + 6) / 7) / weeks * 100}%` } }, MONTHS[Number(d.slice(5, 7)) - 1]))),
+      h('div', { class: 'week', 'aria-hidden': 'true' }, ['Mon', 'Wed', 'Fri'].map((d) => h('span', {}, d))),
       h('div', { class: 'cells' }, Array.from({ length: lead }, () => h('span')),
         list.map((d) => {
           const n = acts.get(d)?.length ?? 0;
-          const cls = `${d > now ? 'later' : `l${n > 3 ? 4 : n}`}${d === now ? ' today' : ''}`;
-          return n ? h('button', { type: 'button', class: cls, tabindex: -1, 'data-tip': `${date(d)}: ${n} ${n === 1 ? 'update' : 'updates'}`, 'aria-label': `${date(d)}, ${n} updates`, onclick: () => onday?.(d, acts.get(d)) })
-            : h('span', { class: cls, 'data-tip': d > now ? null : date(d) });
+          const cls = `l${level(n)}${d > now ? ' later' : ''}${d === now ? ' today' : ''}`;
+          return n ? h('button', { type: 'button', class: cls, tabindex: -1, 'data-tip': `${date(d, { weekday: 'short' })}: ${n} ${n === 1 ? 'update' : 'updates'}`, 'aria-label': `${date(d)}, ${n} updates`, onclick: () => onday?.(d, acts.get(d)) })
+            : h('span', { class: cls, 'data-tip': d > now ? null : `${date(d, { weekday: 'short' })}: no updates` });
         })));
   };
-  return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, block(days.slice(0, half)), block(days.slice(half)));
+  // A phone is too narrow for a whole year side by side, so it gets one half above the other.
+  const half = days.findIndex((d) => d.slice(5, 7) === '07');
+  return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, innerWidth <= 640 ? [block(days.slice(0, half)), block(days.slice(half))] : block(days),
+    h('p', { class: 'legend', 'aria-hidden': 'true' }, 'Less', [0, 1, 2, 3, 4].map((n) => h('i', { class: `l${n}` })), 'More'));
+}
+
+// Several lines on one chart, one color each: [{ id, name, color, points }]. The one that is picked stands out.
+export function race(list, picked) {
+  return h('div', { class: 'line race' }, h('div', { class: 'plot', role: 'img', 'aria-label': list.map((x) => `${x.name} ${pct(x.points.at(-1)?.p ?? 0)}`).join(', ') },
+    s('svg', { viewBox: '0 0 1000 1000', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      s('path', { class: 'grid', d: 'M0 0H1000M0 500H1000M0 1000H1000', ...thin }), s('path', { class: 'even', d: 'M0 1000L1000 0', ...thin }),
+      [...list].sort((a, b) => (a.id === picked) - (b.id === picked)).map((x) => x.points.length > 0 && s('path', { class: `one${picked ? (x.id === picked ? ' on' : ' off') : ''}`, css: { stroke: x.color }, d: path([[0, 0], ...x.points.map((p) => [p.x, p.p])]), ...thin }))),
+    list.map((x) => { const last = x.points.at(-1); return last && h('span', { class: `end${picked && x.id !== picked ? ' off' : ''}`, css: { left: `${last.x * 100}%`, top: `${(1 - last.p) * 100}%`, background: x.color }, 'data-tip': `${x.name}: ${pct(last.p)}` }); })),
+  h('div', { class: 'xaxis', 'aria-hidden': 'true' }, [0, 3, 6, 9].map((m) => h('span', { css: { left: `${m / 12 * 100}%` } }, MONTHS[m]))));
 }
 
 // A short row of columns: [{ v, name, tip, now }], where the highest fills the height.
@@ -106,6 +125,13 @@ export function columns(list, label) {
 
 // A ring for each thing, a category or a goal, on one dial with today as the dotted line. items: [{ id, title, p }].
 export const HUES = ['#e0b95c', '#7fb0e6', '#e58d73', '#d794bd', '#7fc49c', '#b3a4e8', '#d3cf73', '#77c7c9'];
+// Each main category keeps its own color, by its place in the list, wherever categories are told apart.
+export function catColor(id) {
+  const cats = core.categories(app.data);
+  const c = cats.find((x) => x.id === id);
+  const at = cats.filter((x) => !x.parentId).findIndex((x) => x.id === (c?.parentId ?? id));
+  return at >= 0 && at < 8 ? `var(--c${at + 1})` : 'var(--h2)';
+}
 export const hue = (i) => HUES[i] ?? '#c9c9c0';
 export function orbit(items, chosen, onpick) {
   const gap = Math.min(27, 215 / Math.max(1, items.length - 1));

@@ -1,6 +1,19 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.0.0', date: '2026-12-30', changes: [
+    'A new Update window: larger, with a panel of its own color for each category. Change the number itself, up or down, and it saves by itself. Type +5 to add 5',
+    'A new Charts page about the whole year: where you are heading, what is ahead and behind, what moved, where your updates go, and your rhythm. Move, resize or hide any chart, or press Choose charts',
+    'Add a block shows every block as it will look, and one press puts it on the board',
+    'The board: a square for every goal instead of a bar, focus goals in equal cards, all categories on one line, and a straight line for an even pace',
+    'A new heatmap: one unbroken year, with the days of the week, and shades that fit how often you update',
+    'On a computer the side menu stands still, pages no longer bounce, and a page that fits does not scroll',
+    'Settings, General is shorter and tidier',
+    'Ideas: each has its date and time, Later is folded away, and a whole list can be moved to Done',
+    'The bottom of the menu says when the last sync was',
+    'The icon beside the name, with its orange sun in it',
+    'The next year joins the year menu each July',
+  ] },
   { version: '1.9.1', date: '2026-12-29', changes: [
     'Smoother scrolling: the page no longer redraws itself while you scroll, and only does so when something changed',
   ] },

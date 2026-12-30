@@ -20,6 +20,7 @@ export function settingsScreen(page) {
 // ---------- Ideas ----------
 
 const draft = { text: '' }; // Kept while the app is open, so leaving the page loses nothing.
+const unfolded = new Set();
 const WHEN = { sooner: 'Sooner', later: 'Later' };
 
 function ideasPage() {
@@ -43,12 +44,16 @@ function ideasPage() {
     });
     save();
   } });
+  const [sooner, later] = lists;
+  const folded = (id, title, list, ...body) => h('details', { class: 'card foldcard', open: unfolded.has(id), ontoggle: (e) => unfolded[e.currentTarget.open ? 'add' : 'delete'](id) }, h('summary', {}, h('span', {}, title), h('small', {}, list)), body);
   return [
     h('section', { class: 'card compose' }, text,
-      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => add('sooner') }, 'Add to Sooner'), h('button', { class: 'btn', onclick: () => add('later') }, 'Save for later'))),
-    h('div', { class: 'grid2 tight' }, lists.map((list, i) => h('section', { class: 'card' }, h('div', { class: 'ideahead' }, h('h2', {}, Object.values(WHEN)[i], ' ', h('span', { class: 'muted' }, list.children.length)), list.children.length > 0 && listButtons(list.dataset.when)), list))),
-    sent.length > 0 && h('details', { class: 'card' }, h('summary', {}, `Done (${sent.length})`), h('ul', { class: 'rows' }, sent.sort((a, b) => b.sentAt - a.sentAt).map((i) => h('li', { class: 'between' },
-      h('span', { class: 'prewrap' }, i.text, h('small', {}, date(core.toISO(new Date(i.sentAt))))),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => add('sooner') }, 'Add idea'), h('button', { class: 'btn quiet', onclick: () => add('later') }, 'Save for later'))),
+    h('section', { class: 'card' }, h('div', { class: 'ideahead' }, h('h2', {}, WHEN.sooner, ' ', h('span', { class: 'muted' }, sooner.children.length)), sooner.children.length > 0 && listButtons('sooner')), sooner),
+    // Later is out of the way until it is wanted.
+    folded('later', WHEN.later, later.children.length || 'Empty', later.children.length > 0 && h('div', { class: 'row foldtools' }, listButtons('later')), later),
+    sent.length > 0 && folded('done', 'Done', sent.length, h('ul', { class: 'rows' }, sent.sort((a, b) => b.sentAt - a.sentAt).map((i) => h('li', { class: 'between' },
+      h('button', { class: 'item', 'aria-label': `Edit: ${i.text.slice(0, 40)}`, onclick: () => ideaDialog(i) }, h('span', { class: 'prewrap' }, i.text), h('small', {}, `Added ${moment(i.createdAt)}. Done ${moment(i.sentAt)}`)),
       h('button', { class: 'btn quiet', 'aria-label': `Bring back: ${i.text.slice(0, 40)}`, onclick: () => { put('ideas', { ...i, sentAt: null }); save(); } }, 'Bring back'))))),
   ];
 }
@@ -57,12 +62,12 @@ const ideaRow = (i) => {
   const short = i.text.slice(0, 40);
   const other = i.when === 'sooner' ? 'later' : 'sooner';
   return h('li', { 'data-id': i.id }, grip(`Move “${short}”. Drag it, or use the arrow keys.`),
-    h('button', { class: 'idea', 'aria-label': `Edit: ${short}`, onclick: () => ideaDialog(i) }, h('span', { class: 'prewrap' }, i.text)),
+    h('button', { class: 'idea', 'aria-label': `Edit: ${short}`, onclick: () => ideaDialog(i) }, h('span', { class: 'prewrap' }, i.text), h('small', {}, `Added ${moment(i.createdAt)}`)),
     h('button', { class: 'btn quiet', 'aria-label': `Move to ${WHEN[other]}: ${short}`, onclick: () => { put('ideas', { ...i, when: other, order: Math.min(0, ...core.ideas(app.data, other).map((x) => x.order)) - 1 }); save(); } }, WHEN[other]),
     h('button', { class: 'icon', 'aria-label': `Done: ${short}`, onclick: () => { put('ideas', { ...i, sentAt: Date.now() }); save(); toast('Moved to Done', () => { put('ideas', { ...i, sentAt: null }); save(); }); } }, icon('check', 18)));
 };
 
-const ideaDialog = (i) => formDialog('Edit idea', `Added ${date(core.toISO(new Date(i.createdAt)))}`, [
+const ideaDialog = (i) => formDialog('Edit idea', `Added ${moment(i.createdAt)}${i.sentAt ? `. Done ${moment(i.sentAt)}` : ''}`, [
   field('Idea', h('textarea', { name: 'text', rows: 6, maxlength: 4000, required: true, value: i.text })),
   h('div', { class: 'field' }, h('span', {}, 'When'), choice('when', Object.entries(WHEN), i.when))],
 { save: 'Save idea',
@@ -73,7 +78,7 @@ const ideaDialog = (i) => formDialog('Edit idea', `Added ${date(core.toISO(new D
     save();
   } });
 
-// One press copies the whole Sooner list. Deleting a list takes a second press, and can be undone.
+// One press copies the whole Sooner list, and one more moves a list to Done, where nothing is lost.
 function listButtons(when) {
   const list = core.ideas(app.data, when);
   return [when === 'sooner' && h('button', { class: 'btn primary', onclick: async () => {
@@ -85,11 +90,12 @@ function listButtons(when) {
       toast('This browser did not allow copying');
     }
   } }, 'Copy for Claude'),
-  removeButton('Delete all', list.length === 1 ? 'Delete it?' : `Delete all ${list.length}?`, () => {
-    for (const i of list) put('ideas', { ...i, deleted: true });
+  h('button', { class: 'btn', 'aria-label': `Move all of ${WHEN[when]} to Done`, onclick: () => {
+    const sentAt = Date.now();
+    for (const i of list) put('ideas', { ...i, sentAt });
     save();
-    toast(`Deleted ${list.length} ${list.length === 1 ? 'idea' : 'ideas'}`, () => { for (const i of list) put('ideas', i); save(); });
-  })];
+    toast(`Moved ${list.length} ${list.length === 1 ? 'idea' : 'ideas'} to Done`, () => { for (const i of list) put('ideas', i); save(); });
+  } }, 'Move all to Done')];
 }
 
 // ---------- General ----------
@@ -118,27 +124,33 @@ async function offlineReady() {
   });
 }
 
-function generalPage() {
-  const ready = h('p', { role: 'status' }, 'Checking…');
-  offlineReady().then((ok) => { ready.textContent = ok ? '✓ Ready for airplane mode. The whole app and all your goals are saved on this device.' : 'Not saved for offline use yet. Stay online for a moment, then open the app again.'; });
-  return h('div', { class: 'grid2' },
-    card('Appearance', choice('look', [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']], window.look.get(), (v) => window.look.set(v)), h('p', { class: 'muted' }, 'Each device keeps its own choice.')),
-    card('Offline', ready, h('p', { class: 'muted' }, 'Changes you make offline are kept here, and sync the next time you open the app with a connection.')),
-    card('Categories', categoryEditor()),
-    h('section', { class: 'card keyscard' }, h('h2', {}, 'Keyboard shortcuts'), shortcuts()),
-    card('Backup', h('p', { class: 'muted' }, 'Save a copy of everything as a file. Restoring one brings back what is missing here, and changes nothing else.'), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => {
-      // The passcode check stays out of a file that may be passed around.
-      const data = { ...app.data, settings: app.data.settings.filter((x) => x.id !== 'lock') };
-      const link = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })), download: `resolutions-${today()}.json` });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    } }, 'Download backup'),
-    h('label', { class: 'btn filebtn' }, 'Restore backup', h('input', { type: 'file', accept: '.json,application/json', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } })))),
-    card(`Version ${VERSION}`, h('p', { class: 'muted' }, 'New versions install themselves the next time you open the app online.'), h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: versionHistory }, 'Version history'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check for updates'))));
+// One line for each setting: its name, a few words, and what changes it.
+const setting = (name, about, ...control) => h('div', { class: 'setting' }, h('div', {}, h('h3', {}, name), h('p', { class: 'muted', role: about?.nodeType ? 'status' : null }, about)), h('div', { class: 'row' }, control));
+
+function downloadBackup() {
+  // The passcode check stays out of a file that may be passed around.
+  const data = { ...app.data, settings: app.data.settings.filter((x) => x.id !== 'lock') };
+  const link = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })), download: `resolutions-${today()}.json` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
-const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['J', 'Journal'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up, one at a time'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Choose the year'], ['1 to 9', 'Show one category'], ['0', 'Show all of them'], ['Arrows', 'Move the tile, goal or category whose dots are selected'], ['Esc', 'Close a window or menu'], ['?', 'Show this list']];
+function generalPage() {
+  const ready = h('span', {}, 'Checking…');
+  offlineReady().then((ok) => { ready.textContent = ok ? '✓ Ready for airplane mode. The app and your goals are saved on this device, and changes sync later.' : 'Not saved for offline use yet. Stay online for a moment, then open the app again.'; });
+  return h('div', { class: 'general' },
+    h('div', {},
+      card('This app',
+        setting('Appearance', 'Each device keeps its own.', choice('look', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], window.look.get(), (v) => window.look.set(v))),
+        setting('Offline', ready),
+        setting('Backup', 'Restoring adds what is missing here, and changes nothing else.', h('button', { class: 'btn', onclick: downloadBackup }, 'Download'),
+          h('label', { class: 'btn filebtn' }, 'Restore', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Restore backup', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } }))),
+        setting(`Version ${VERSION}`, 'New versions install themselves.', h('button', { class: 'btn', onclick: versionHistory }, 'History'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check now'))),
+      h('section', { class: 'card keyscard' }, h('h2', {}, 'Keyboard shortcuts'), shortcuts())),
+    h('div', {}, card('Categories', categoryEditor())));
+}
+
+const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['J', 'Journal'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Year'], ['1 – 9', 'One category'], ['0', 'All categories'], ['Arrows', 'Move it'], ['Esc', 'Close'], ['?', 'This list']];
 const shortcuts = () => h('dl', { class: 'keys' }, SHORTCUTS.map(([key, what]) => h('div', {}, h('dt', {}, h('kbd', {}, key)), h('dd', {}, what))));
 export const shortcutsDialog = () => showDialog('Keyboard shortcuts', null, shortcuts());
 
