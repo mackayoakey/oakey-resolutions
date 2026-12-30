@@ -1,6 +1,7 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.1.1', date: '2026-12-30', changes: ['The name beside the logo is plain again, without the orange circle'] },
   { version: '2.1.0', date: '2026-12-30', changes: [
     'Seasons, in Settings: mark a vacation or a busy stretch, and your goals ask for less then. The other weeks take it on, so every pace is worked out again',
     'Recalculate: if you fall off for a while, start fresh from today. What is left is spread over the rest of the year, and nothing you logged is lost',
