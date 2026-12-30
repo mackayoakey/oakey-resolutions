@@ -796,3 +796,47 @@ kbd { display: inline-block; min-width: 28px; padding: 2px 8px; border-radius: 6
   .upset { min-width: 0; }
   #dialog form > .actions { bottom: calc(-18px - env(safe-area-inset-bottom)); margin: 0 -16px calc(-18px - env(safe-area-inset-bottom)); padding: 10px 16px calc(18px + env(safe-area-inset-bottom)); }
 }
+
+/* ---- 2.1: seasons, starting fresh, the slider, the week, sharing ---- */
+input[type=range] { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; accent-color: var(--cheer); cursor: pointer; }
+.take .line { margin-top: 12px; }
+.take .takes { margin: 10px 0 0; font-size: 18px; min-height: 1.35em; }
+.take .line + *, .take > div + .strip, .take .strip { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.fresh { padding: 14px 0; }
+.fresh > strong { display: block; margin-bottom: 8px; }
+.fresh .choice span { min-height: 40px; padding: 6px 11px; font-size: 14px; }
+.freshnote { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-top: 8px; }
+.freshnote input { width: 110px; flex: none; }
+.tradeoff { margin: 12px 0 4px; padding: 12px 14px; border-radius: 10px; background: var(--soft); gap: 10px; }
+.tradeoff .btn { background: var(--card); }
+.asides { margin-top: 18px; }
+.thisweek { display: flex; align-items: center; gap: 8px 22px; }
+.thisweek a { flex: 1 1 150px; min-width: 0; font-weight: 600; text-decoration: none; }
+.picks span small { font-weight: 400; color: var(--muted); }
+.picks span small.behind { color: var(--behind); }
+.check { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.poster { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.family { background: var(--page); }
+.family main { max-width: 720px; margin: 0 auto; padding: max(34px, env(safe-area-inset-top)) 18px 50px; }
+.famhead { margin-bottom: 22px; }
+.famhead i { display: block; width: 44px; height: 44px; margin-bottom: 14px; border-radius: 50%; background: var(--cheer); }
+.famhead h1 { font-size: 34px; }
+.famhead p { margin-top: 6px; }
+.famlist { display: grid; gap: 10px; }
+.famlist .between { align-items: baseline; }
+.famlist b { font-size: 20px; }
+.famlist .bar { margin: 10px 0 6px; }
+.famlist .bar i { background: var(--c); }
+.famlist .done b { color: var(--cheer); }
+@media (min-width: 900px) { .family { overflow-y: auto; } }
+@media print {
+  @page { margin: 0; }
+  html, body { background: #fff !important; height: auto !important; position: static !important; overflow: visible !important; }
+  body:has(#dialog[open] .poster) #app, #toast, #tip, #dialog:has(.poster) > :not(.poster) { display: none !important; }
+  #dialog:has(.poster) { position: static; width: 100%; max-width: none; max-height: none; height: auto; margin: 0; padding: 0; border-radius: 0; overflow: visible; box-shadow: none; }
+  .poster { width: auto; max-width: 100%; height: 98vh; margin: 0 auto; border-radius: 0; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+@media (max-width: 640px) {
+  .thisweek > strong, .thisweek a { flex: 1 1 100%; }
+  .thisweek .btn { margin-left: -14px; }
+}

@@ -4,6 +4,7 @@ import * as sources from './sources.js';
 import * as access from './access.js';
 import { checkRepo } from './github.js';
 import { categoryList, categoryMenu } from './goals.js';
+import { seasonsList } from './plan.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
 import { VERSION, VERSIONS } from './versions.js';
 import { $, choice, closeDialog, date, field, formDialog, grip, h, icon, moment, num, removeButton, showDialog, sortable, toast } from './ui.js';
@@ -147,10 +148,10 @@ function generalPage() {
           h('label', { class: 'btn filebtn' }, 'Restore', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Restore backup', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } }))),
         setting(`Version ${VERSION}`, 'New versions install themselves.', h('button', { class: 'btn', onclick: versionHistory }, 'History'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check now'))),
       h('section', { class: 'card keyscard' }, h('h2', {}, 'Keyboard shortcuts'), shortcuts())),
-    h('div', {}, card('Categories', categoryEditor())));
+    h('div', {}, h('section', { class: 'card' }, h('h2', {}, 'Seasons'), h('p', { class: 'muted' }, 'Vacations and busy stretches, when your goals ask for less. The other weeks take it on.'), seasonsList()), card('Categories', categoryEditor())));
 }
 
-const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['J', 'Journal'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Year'], ['1 – 9', 'One category'], ['0', 'All categories'], ['Arrows', 'Move it'], ['Esc', 'Close'], ['?', 'This list']];
+const SHORTCUTS = [['B', 'Board'], ['G', 'Goals'], ['C', 'Charts'], ['O', 'Orbit'], ['J', 'Journal'], ['S', 'Settings'], ['U', 'Update goals'], ['R', 'Catch up'], ['W', 'The week'], ['F', 'Start fresh'], ['N', 'New goal'], ['I', 'New idea'], ['Y', 'Year'], ['1 – 9', 'One category'], ['0', 'All categories'], ['Arrows', 'Move it'], ['Esc', 'Close'], ['?', 'This list']];
 const shortcuts = () => h('dl', { class: 'keys' }, SHORTCUTS.map(([key, what]) => h('div', {}, h('dt', {}, h('kbd', {}, key)), h('dd', {}, what))));
 export const shortcutsDialog = () => showDialog('Keyboard shortcuts', null, shortcuts());
 

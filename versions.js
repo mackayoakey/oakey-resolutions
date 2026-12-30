@@ -1,6 +1,15 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.1.0', date: '2026-12-30', changes: [
+    'Seasons, in Settings: mark a vacation or a busy stretch, and your goals ask for less then. The other weeks take it on, so every pace is worked out again',
+    'Recalculate: if you fall off for a while, start fresh from today. What is left is spread over the rest of the year, and nothing you logged is lost',
+    'Starting fresh also suggests one goal to make smaller, when it now takes far more than you planned. You can also set a goal aside and bring it back later',
+    'What would it take? A slider on each goal that shows when you would finish',
+    'The week: on Sunday and Monday the board offers a short look back, three goals for the week, and one line for the journal',
+    'The year on one page: a picture to save, send or print',
+    'A page for the family: a link that shows only the goals you choose, and can change nothing',
+  ] },
   { version: '2.0.0', date: '2026-12-30', changes: [
     'A new Update window: larger, with a panel of its own color for each category. Change the number itself, up or down, and it saves by itself. Type +5 to add 5',
     'A new Charts page about the whole year: where you are heading, what is ahead and behind, what moved, where your updates go, and your rhythm. Move, resize or hide any chart, or press Choose charts',

@@ -23,7 +23,8 @@ export const bar = (p, label) => h('div', { class: 'bar', role: 'progressbar', '
 
 // Progress through the year against an even pace.
 // end is where it is heading: a dotted line from today to the last day of the year.
-export function line(ix, goals, year, { small, end } = {}) {
+// path is the same for one goal, as points of its own.
+export function line(ix, goals, year, { small, end, path: ahead = end == null ? null : [[1, end]] } = {}) {
   const pts = core.series(ix, goals, year, today());
   const even = core.paceLine(ix, goals, year);
   const last = pts.at(-1);
@@ -37,7 +38,7 @@ export function line(ix, goals, year, { small, end } = {}) {
         s('path', { class: 'grid', d: 'M0 0H1000M0 500H1000M0 1000H1000', ...thin }),
         last && s('path', { class: 'area', d: `${path(real)}L${last.x * 1000} 1000L0 1000z` }),
         s('path', { class: 'even', d: path(even.map((p) => [p.x, p.p])), ...thin }),
-        last && end != null && s('path', { class: 'ahead', d: path([[last.x, last.p], [1, end]]), ...thin }),
+        ahead && s('path', { class: 'ahead', d: path([...(last ? [[last.x, last.p]] : []), ...ahead]), ...thin }),
         last && s('path', { class: 'real', d: path(real), ...thin })),
       last && h('span', { class: 'dot', css: { left: `${last.x * 100}%`, top: `${(1 - last.p) * 100}%` } }),
       !small && pts.map((p, i) => h('span', { class: 'hit', css: { left: `${(i ? (pts[i - 1].x + p.x) / 2 : 0) * 100}%`, width: `${((pts[i + 1] ? (p.x + pts[i + 1].x) / 2 : p.x + 0.01) - (i ? (pts[i - 1].x + p.x) / 2 : 0)) * 100}%` }, 'data-tip': `${date(p.date)}: ${pct(p.p)}` }))),

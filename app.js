@@ -8,7 +8,8 @@ import { gate } from './gate.js';
 import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js';
 import { categoryEditor, notice, settingsScreen, shortcutsDialog } from './settings.js';
 import { chartsScreen } from './insight.js';
-import { journalScreen } from './month.js';
+import { journalScreen, weekDialog } from './month.js';
+import { canRestart, freshDialog } from './plan.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, brand, date, drag, h, icon, isScrolling, isWide, menuButton, menuIsOpen, pct, scroller } from './ui.js';
 import { catchUpDialog, updateDialog } from './update.js';
@@ -127,7 +128,7 @@ document.addEventListener('pointerup', () => setTimeout(catchUp, 50));
 
 // Shortcuts work when nothing is being typed and no window is open. Settings lists them.
 const go = (hash) => () => { location.hash = hash; };
-const KEYS = { b: go('#/'), g: go('#/goals'), c: go('#/charts'), o: go('#/orbit'), j: go('#/journal'), s: go('#/settings'), u: () => scope().all.length && updateDialog(), r: () => scope().all.length && catchUpDialog(), n: () => goalDialog(), i: () => { location.hash = '#/settings/ideas'; setTimeout(() => $('idea')?.focus()); }, y: () => document.querySelector('.year')?.click(), '?': () => shortcutsDialog() };
+const KEYS = { b: go('#/'), g: go('#/goals'), c: go('#/charts'), o: go('#/orbit'), j: go('#/journal'), s: go('#/settings'), u: () => scope().all.length && updateDialog(), r: () => scope().all.length && catchUpDialog(), n: () => goalDialog(), w: () => scope().all.length && weekDialog(), f: () => canRestart(scope().ix, scope().goals) && freshDialog(), i: () => { location.hash = '#/settings/ideas'; setTimeout(() => $('idea')?.focus()); }, y: () => document.querySelector('.year')?.click(), '?': () => shortcutsDialog() };
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented || $('dialog').open || $('cheer').open || menuIsOpen() || document.body.classList.contains('closed') || e.target.closest?.('input, textarea, select')) return;
   const key = e.key.toLowerCase();
