@@ -177,18 +177,33 @@ export function stepOf(goal) {
   const span = Math.abs(goal.target - (goal.start ?? 0));
   return goal.rate ? (goal.rate.count >= 10 ? 5 : 1) : span <= 500 ? 1 : [1000, 500, 100, 50, 10, 5, 1].find((n) => n <= span / 60) ?? 1;
 }
+// The number a person thinks of for a goal, and can change: this week's count when it has a rate, and otherwise where it stands.
+export function tally(ix, goal, day) {
+  if (!goal.rate) return { now: core.valueAt(ix, goal), of: goal.target, when: '' };
+  const past = day !== today();
+  return { now: core.thisPeriod(ix, goal, day), of: goal.rate.count, when: { day: past ? 'that day' : 'today', week: past ? 'that week' : 'this week', month: past ? 'that month' : 'this month' }[goal.rate.per] };
+}
 export function logFields(goal) {
   const ix = core.index(app.data);
   const total = goal.kind === 'total' || goal.kind === 'limit';
   const step = stepOf(goal);
   const book = ix.byId.get(goal.parentId)?.kind === 'list';
-  const input = h('input', { id: 'amount', name: 'value', type: 'number', step: 'any', inputmode: 'decimal', required: true, value: total ? ix.entries(goal.id).at(-1)?.value ?? (goal.rate?.per === 'day' ? goal.rate.count : step) : core.valueAt(ix, goal), 'aria-label': total ? `Add ${goal.unit}` : `Now at, ${goal.unit}` });
+  const input = h('input', { id: 'amount', name: 'value', type: 'number', step: 'any', inputmode: 'decimal', required: true, oninput: () => { after(); }, value: total ? ix.entries(goal.id).at(-1)?.value ?? (goal.rate?.per === 'day' ? goal.rate.count : step) : core.valueAt(ix, goal), 'aria-label': total ? `Add ${goal.unit}` : `Now at, ${goal.unit}` });
+  // The same update from either side: how much was added, or where it stands now.
+  const { now, when } = tally(ix, goal, today());
+  const sum = total && h('input', { type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': `New total${when ? ` ${when}` : ''}`, oninput: () => { input.value = sum.value === '' ? '' : core.tidy(Number(sum.value) - now); } });
+  const after = () => { if (sum) sum.value = input.value === '' ? '' : core.tidy(now + Number(input.value)); };
+  after();
   const bump = (n) => { input.value = Math.round((Number(input.value || 0) + n) * 100) / 100; };
-  return [h('p', { class: 'muted ask' }, total ? `How much to add${goal.unit ? `, in ${goal.unit}` : ''}?` : book ? 'What page are you on?' : `Where are you now${goal.unit ? `, in ${goal.unit}` : ''}?`),
+  if (total) {
+    return [h('div', { class: 'twin' }, field(`Add${goal.unit ? ` ${goal.unit}` : ''}`, input), h('span', { class: 'muted', 'aria-hidden': 'true' }, 'or'), field(when ? `Total ${when}` : 'New total', sum)), h('p', { class: 'muted' }, `${when ? `${when[0].toUpperCase()}${when.slice(1)}` : 'Now'}: ${withUnit(now, goal.unit)}. Fill in either one.`), logMore()];
+  }
+  return [h('p', { class: 'muted ask' }, book ? 'What page are you on?' : `Where are you now${goal.unit ? `, in ${goal.unit}` : ''}?`),
     h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': 'Less', onclick: () => bump(-step) }, '−'), input, h('button', { type: 'button', 'aria-label': 'More', onclick: () => bump(step) }, '+')),
     book && h('button', { type: 'button', class: 'btn quiet', onclick: () => { input.value = goal.target; } }, `Finished, all ${withUnit(goal.target, goal.unit)}`),
-    h('div', { class: 'pair' }, field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() })), field('Note (optional)', h('input', { name: 'note', maxlength: 200 })))];
+    logMore()];
 }
+const logMore = () => h('div', { class: 'pair' }, field('Date', h('input', { name: 'date', type: 'date', required: true, value: today() })), field('Note (optional)', h('input', { name: 'note', maxlength: 200 })));
 
 export function logDialog(goal) {
   const ix = core.index(app.data);

@@ -1,21 +1,22 @@
-// board.js: the board and its tiles, plus the Charts and Orbit screens.
+// board.js: the board and its tiles, plus the Orbit screen.
 import * as core from './core.js';
 import * as charts from './charts.js';
-import { app, appOf, categoryName, categoryOptions, on, put, save, scope, today } from './store.js';
-import { amount, choice, closeDialog, date, field, formDialog, grip, h, icon, num, options, pct, removeButton, sortable, toast, withUnit, MONTHS } from './ui.js';
-import { focusTile, hasFocus, monthsCard } from './month.js';
+import { app, appOf, categoryName, on, put, save, scope, today } from './store.js';
+import { amount, date, grip, h, icon, isWide, num, pct, sortable, toast, withUnit, MONTHS } from './ui.js';
+import { blockDialog } from './gallery.js';
+import { focusTile, hasFocus } from './month.js';
 import { GROUPS, catchUpDialog, groupOf, updateDialog, waiting } from './update.js';
 import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, lastNote, logButton, paceText, scaleOf, whereText } from './goals.js';
 
-const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
-const GENERAL = { focus: 'Focus for the month', year: 'The year so far', standing: 'Where your goals stand', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
-const GENERAL_SIZE = { focus: 'full', year: 'large', standing: 'wide', week: 'wide', categories: 'full', heat: 'wide', months: 'wide', catchup: 'wide', mind: 'wide', goals: 'full', recent: 'tall', orbit: 'large' };
-const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Sub-goals', recent: 'Updates' };
-const CATEGORY_CHARTS = { goals: 'Its goals', line: 'Line', heat: 'Heatmap', number: 'Number' };
+export const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
+export const GENERAL = { focus: 'Focus for the month', year: 'The year so far', standing: 'Are your goals on track?', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
+const GENERAL_SIZE = { focus: 'full', year: 'large', standing: 'wide', week: 'wide', categories: 'full', heat: 'full', months: 'wide', catchup: 'wide', mind: 'wide', goals: 'full', recent: 'wide', orbit: 'large' };
+export const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Sub-goals', recent: 'Updates' };
+export const CATEGORY_CHARTS = { goals: 'Its goals', line: 'Line', heat: 'Heatmap', number: 'Number' };
 
-const kindOf = (of) => of.split(':')[0];
-const idOf = (of) => of.slice(of.indexOf(':') + 1);
-const canDot = (g) => g.kind === 'total' && !(g.start ?? 0) && Number.isInteger(g.target) && g.target >= 2 && g.target <= 366;
+export const kindOf = (of) => of.split(':')[0];
+export const idOf = (of) => of.slice(of.indexOf(':') + 1);
+export const canDot = (g) => g.kind === 'total' && !(g.start ?? 0) && Number.isInteger(g.target) && g.target >= 2 && g.target <= 366;
 
 export function bestChart(ix, g) {
   if (g.kind === 'list' || ix.kids(g.id).length) return 'parts';
@@ -28,7 +29,7 @@ export function bestChart(ix, g) {
   return 'months';
 }
 const chartOf = (ix, g, b) => (!b.chart || b.chart === 'auto' ? bestChart(ix, g) : b.chart);
-const sizeOf = (ix, b) => {
+export const sizeOf = (ix, b) => {
   if (b.size) return b.size;
   if (kindOf(b.of) === 'goal') return { parts: 'tall', heat: 'wide', recent: 'tall' }[chartOf(ix, ix.byId.get(idOf(b.of)), b)] ?? 'small';
   return kindOf(b.of) === 'category' ? { goals: 'tall', heat: 'wide' }[b.chart] ?? 'small' : GENERAL_SIZE[b.of] ?? 'small';
@@ -45,20 +46,22 @@ export function tile(b, view = scope()) {
   if (kind === 'goal') return goalTile(ix, ix.byId.get(idOf(b.of)), b);
   if (kind === 'category') return categoryTile(view, idOf(b.of), b);
   if (b.of === 'focus') return focusTile(view);
-  const title = app.category && b.of !== 'orbit' ? `${GENERAL[b.of]}: ${categoryName(app.category)}` : GENERAL[b.of];
+  const title = app.category && b.of === 'standing' ? `Are your ${categoryName(app.category).split(' / ').at(-1)} goals on track?` : app.category && b.of !== 'orbit' ? `${GENERAL[b.of]}: ${categoryName(app.category)}` : GENERAL[b.of];
   return { title, body: { year, standing, week, months, catchup, heat, mind, goals: table, categories, recent, orbit: orbitTile }[b.of]?.(view, goals, ix, b) ?? [] };
 }
 
+// Where an even pace would be: a straight line through the year, or through one goal's own dates.
+const evenPace = (ix, goals) => (goals.length === 1 ? core.dueAt(ix, goals[0], today()) : core.elapsed(app.year, today()));
 // How the year is going, in one line.
 export function headline(ix, list) {
   const goals = core.measured(ix, list);
   const p = core.mean(goals, (g) => core.progressAt(ix, g));
-  const e = core.mean(goals, (g) => core.dueAt(ix, g, today()));
+  const e = evenPace(ix, goals);
   const first = `${app.year}-01-01`;
   const points = Math.round((p - e) * 100);
   const words = today() < first ? `${app.year} starts in ${core.daysBetween(today(), first)} ${core.daysBetween(today(), first) === 1 ? 'day' : 'days'}`
     : today() > `${app.year}-12-31` ? `of your ${app.year} goals finished` : points > 0 ? `${points} ${points === 1 ? 'point' : 'points'} ahead of an even pace on ${date(today())}`
-    : points < -2 ? `${-points} points to catch up by ${date(`${app.year}-12-31`)}` : `Right on pace on ${date(today())}`;
+    : points < 0 && !goals.some((g) => isBehind(ix, g)) ? 'and every goal is on track' : points < -2 ? `${-points} points to catch up by ${date(`${app.year}-12-31`)}` : `Right on pace on ${date(today())}`;
   return { p, words };
 }
 
@@ -67,12 +70,17 @@ function year(view, goals, ix) {
   return [h('div', { class: 'headline' }, h('strong', {}, pct(p)), h('span', {}, words)), charts.line(ix, goals, app.year)];
 }
 
-// How many goals are where. Each number opens those goals, ready to update.
+// One square for each goal, colored by how it is doing. A square opens its goal, and a name below opens all of those goals.
+const SAY = { behind: 'behind', ok: 'on track', done: 'finished' };
 function standing(view, _, ix) {
-  const by = view.every.map((g) => groupOf(ix, g));
-  const list = Object.entries(GROUPS).map(([id, name]) => ({ id, name, n: by.filter((x) => x === id).length })).filter((x) => x.n || x.id === (by.includes('soon') ? 'soon' : 'ok'));
-  return [h('div', { class: 'share', 'aria-hidden': 'true' }, list.filter((x) => x.n).map((x) => h('i', { class: x.id, css: { flex: x.n } }))),
-    h('div', { class: 'counts fill' }, list.map((x) => h('button', { onclick: () => updateDialog(x.id), 'aria-label': `${x.name}: ${x.n}` }, h('strong', {}, x.n), h('span', {}, h('i', { class: x.id }), x.name))))];
+  const groups = Object.entries(GROUPS).map(([id, name]) => ({ id, name, list: view.every.filter((g) => groupOf(ix, g) === id) })).filter((x) => x.list.length);
+  const n = Object.fromEntries(groups.map((x) => [x.id, x.list.length]));
+  const running = (n.ok ?? 0) + (n.behind ?? 0) + (n.done ?? 0);
+  const soon = n.soon ?? 0;
+  const top = running ? [`${(n.ok ?? 0) + (n.done ?? 0)} of ${running}`, `${running === 1 ? 'goal is' : 'goals are'} on track${n.done ? ' or finished' : ''}`] : soon ? [soon, `${soon === 1 ? 'goal is' : 'goals are'} ready to start${today() < `${app.year}-01-01` ? ' on Jan 1' : ''}`] : [n.mind ?? 0, 'kept in mind, without a number'];
+  return [h('p', { class: 'figure' }, h('strong', {}, top[0]), h('span', { class: 'muted' }, top[1])),
+    h('div', { class: 'waffle fill' }, groups.flatMap((x) => x.list.map((g) => h('a', { class: x.id, href: `#/goal/${g.id}`, tabindex: -1, 'aria-label': `${g.title}: ${SAY[x.id] ?? x.name.toLowerCase()}`, 'data-tip': `${g.title}: ${x.id === 'soon' || x.id === 'mind' ? x.name.toLowerCase() : paceText(ix, g)}` })))),
+    h('div', { class: 'counts' }, groups.map((x) => h('button', { onclick: () => updateDialog(x.id), 'aria-label': `${x.name}: ${x.list.length}` }, h('i', { class: x.id }), h('strong', {}, x.list.length), h('span', {}, x.name))))];
 }
 
 function week(view, _, ix) {
@@ -103,9 +111,13 @@ function catchup(view, goals, ix, b) {
     next.length > 0 && h('ul', { class: 'rows' }, next.map((g) => h('li', { class: 'between' }, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('span', { class: 'muted' }, whereText(ix, g))), logButton(ix, g, 'btn'))))];
 }
 
-function heat({ every: goals }, _, ix) {
-  const days = core.activity(ix, goals, app.year).size;
-  return [h('p', { class: 'figure' }, h('strong', {}, days), h('span', { class: 'muted' }, `${days === 1 ? 'day' : 'days'} with an update`)), charts.heatmap(ix, goals, app.year, dayDialog)];
+function heat({ every: goals }, _, ix, b) {
+  const acts = core.activity(ix, goals, app.year);
+  const wide = b.size === 'full' || !b.size;
+  const updates = [...acts.values()].reduce((n, l) => n + l.length, 0);
+  const best = [...acts].sort((a, z) => z[1].length - a[1].length)[0];
+  const stat = (value, text) => h('p', { class: 'figure' }, h('strong', {}, value), h('span', { class: 'muted' }, text));
+  return h('div', { class: wide ? 'heatrow' : 'fill heatcol' }, h('div', { class: 'heatfacts' }, stat(acts.size, `${acts.size === 1 ? 'day' : 'days'} with an update`), wide && updates > 0 && [stat(updates, `${updates === 1 ? 'update' : 'updates'} in all`), stat(best[1].length, `at most, on ${date(best[0])}`)]), charts.heatmap(ix, goals, app.year, dayDialog));
 }
 
 function table(view, _, ix) {
@@ -138,13 +150,15 @@ function parts({ ix, cats, inside, every }) {
 const summed = (ix, list) => {
   const goals = core.measured(ix, list);
   const late = goals.filter((g) => isBehind(ix, g)).length;
-  return { p: core.mean(goals, (g) => core.progressAt(ix, g)), e: core.mean(goals, (g) => core.dueAt(ix, g, today())), late, words: late ? `${late} of ${goals.length} to catch up` : today() < `${app.year}-01-01` ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : `${goals.length === 1 ? 'Its goal is' : `All ${goals.length} are`} on pace` };
+  return { p: core.mean(goals, (g) => core.progressAt(ix, g)), e: evenPace(ix, goals), late, words: late ? `${late} of ${goals.length} behind` : today() < `${app.year}-01-01` ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : goals.length === 1 ? 'On track' : `All ${goals.length} on track` };
 };
 const choose = (id, where) => { app.category = id; if (location.hash === where) on.change(); else location.hash = where; };
 
 function categories(view, _, ix) {
-  return h('div', { class: 'catcells' }, parts(view).groups.map(({ id, name, list }) => {
-    const { p, e, late, words } = summed(ix, list);
+  const list = parts(view).groups;
+  // One line, for as long as each still has room for its name.
+  return h('div', { class: 'catcells', css: { '--n': list.length > 8 ? Math.ceil(list.length / 2) : list.length } }, list.map(({ id, name, list: goals }) => {
+    const { p, e, late, words } = summed(ix, goals);
     return h('button', { 'aria-label': `${name}: ${pct(p)}. ${words}`, onclick: () => choose(id, '#/goals') }, h('strong', {}, name), h('span', { class: 'big' }, pct(p)), charts.scale(p, today() < `${app.year}-01-01` ? null : e, name), h('small', { class: late ? 'behind' : '' }, words));
   }));
 }
@@ -203,7 +217,7 @@ function categoryTile(view, id, b) {
 // ---------- the board ----------
 
 // A tile's place is saved only when the person moves tiles. Until then the board keeps arranging itself.
-const saveBlock = ({ id, of, chart, size }, more) => {
+export const saveBlock = ({ id, of, chart, size }, more) => {
   const old = app.data.blocks.find((x) => x.id === id && !x.auto);
   put('blocks', { ...old, id, of, chart, size, order: old?.order ?? null, deleted: false, auto: false, ...more });
 };
@@ -232,12 +246,13 @@ export function boardScreen() {
   // With a category chosen, the board is about its goals alone.
   const list = core.blocks(app.data, app.year).filter((b) => (b.of !== 'categories' || parts(view).groups.length > (app.category ? 0 : 1))
     && (b.of !== 'focus' || (!app.category && hasFocus(view)))
+    && !(app.category && isWide() && ['months', 'recent'].includes(b.of)) // Its Charts page has these, and without them it fits on one page.
     && (!app.category || kindOf(b.of) !== 'category' || idOf(b.of) === app.category) && (kindOf(b.of) !== 'goal' || inside.has(view.ix.byId.get(idOf(b.of)))));
-  const root = h('div', { class: 'board' }, fit(view.ix, list).map((b, i) => {
+  const root = h('div', { class: `board${app.category ? ' one' : ''}` }, fit(view.ix, list).map((b, i) => {
     const t = tile(b, view);
     const title = `Options for ${t.title}.${app.category ? '' : ' Drag it or use the arrow keys to move it.'}`;
     return h('section', { class: `card tile ${b.size}`, 'data-id': b.id },
-      h('header', {}, h('h2', {}, t.href ? h('a', { href: t.href }, t.title) : t.title), grip(title, () => blockDialog(list[i]))), t.body);
+      h('header', {}, h('h2', {}, t.href ? h('a', { href: t.href }, t.title) : t.title), t.action, grip(title, () => blockDialog(list[i]))), t.body);
   }));
   // Tiles are moved on the whole board, not on one category's part of it.
   if (!app.category) {
@@ -268,96 +283,6 @@ export const autoButton = () => core.isArranged(app.data) && h('button', { class
   save();
   toast('The board arranges itself again', () => { for (const b of before) put('blocks', b); save(); });
 } }, 'Arrange the board for me');
-
-export function blockDialog(block) {
-  const { ix, all, cats } = scope();
-  const b = block ?? { of: 'categories', chart: 'auto' };
-  const have = new Set(core.blocks(app.data, app.year).map((x) => x.of));
-  const what = h('select', { name: 'of' },
-    h('optgroup', { label: 'Everything' }, options(Object.entries(GENERAL).map(([k, v]) => [k, have.has(k) && k !== block?.of ? `${v} (on the board)` : v]), b.of)),
-    all.length > 0 && h('optgroup', { label: 'One goal' }, options(all.map((g) => [`goal:${g.id}`, g.title]), b.of)),
-    cats.length > 0 && h('optgroup', { label: 'One category' }, options(categoryOptions().map(([id, name]) => [`category:${id}`, name]), b.of)));
-  const as = h('div', { class: 'field' });
-  const sizes = h('div', { class: 'field' });
-  const preview = h('div', { class: 'preview', 'aria-hidden': 'true', inert: true });
-  let { chart, size } = b;
-  const draw = () => {
-    const kind = kindOf(what.value);
-    const g = kind === 'goal' && ix.byId.get(idOf(what.value));
-    const list = g && core.isMind(ix, g) ? [] : g ? Object.entries(GOAL_CHARTS).filter(([k]) => (k !== 'dots' || canDot(g)) && (k !== 'parts' || g.kind === 'list' || ix.kids(g.id).length) && (!['line', 'months', 'gauge', 'scale'].includes(k) || g.kind !== 'done' || ix.kids(g.id).length)) : kind === 'category' ? Object.entries(CATEGORY_CHARTS) : [];
-    if (!list.some(([k]) => k === chart)) chart = list[0]?.[0];
-    const now = { of: what.value, chart, size };
-    as.hidden = !list.length;
-    as.replaceChildren(h('span', {}, 'Show it as'), choice('chart', list, chart, (v) => { chart = v; draw(); }));
-    sizes.replaceChildren(h('span', {}, 'Size'), choice('size', Object.entries(SIZES), sizeOf(ix, now), (v) => { size = v; draw(); }));
-    const t = tile({ ...now, size: sizeOf(ix, now) });
-    preview.replaceChildren(h('section', { class: `card tile ${sizeOf(ix, now)}` }, h('header', {}, h('h2', {}, t.title)), t.body));
-  };
-  what.addEventListener('change', () => { size = null; chart = null; draw(); });
-  draw();
-  formDialog(block ? 'Change this block' : 'Add a block', null, [field('What to show', what), as, sizes, preview], {
-    save: block ? 'Save block' : 'Add to board',
-    extra: block && removeButton('Remove from board', 'Remove it? Goals are kept', () => {
-      saveBlock(block, { deleted: true });
-      closeDialog();
-      save();
-      toast('Block removed', () => { saveBlock(block); save(); });
-    }),
-    onsave: () => {
-      const next = { of: what.value, chart: chart ?? null, size: size ?? null };
-      const standard = `block:${what.value}`;
-      if (block && block.of === what.value) saveBlock(block, next);
-      else {
-        // A standard block that was removed comes back under its own id. Anything else is a new one.
-        const id = have.has(what.value) || kindOf(what.value) === 'category' ? core.newId() : standard;
-        saveBlock({ id, ...next }, { order: block ? block.order : Math.min(-100, ...core.blocks(app.data, app.year).map((x) => x.order)) - 10 });
-        if (block) saveBlock(block, { deleted: true });
-      }
-      save();
-    },
-  });
-}
-
-// ---------- Charts ----------
-
-export function chartsScreen() {
-  const view = scope();
-  const { ix, goals, cats, inside } = view;
-  if (!view.all.length) return [emptyYear()];
-  const groups = [...cats.filter((c) => !c.parentId).map((c) => [c.name, inside(c.id)]), ['No category', inside('none')]].map(([name, list]) => [name, core.measured(ix, list)]).filter(([, list]) => list.length);
-  const { p, words } = headline(ix, goals);
-  return [h('div', { class: 'grid2' },
-    monthsCard(),
-    h('section', { class: 'card wide' }, h('h2', {}, 'The year so far'), h('div', { class: 'headline' }, h('strong', {}, pct(p)), h('span', {}, words)), charts.line(ix, goals, app.year)),
-    h('section', { class: 'card wide' }, h('h2', {}, 'Daily heatmap'), charts.heatmap(ix, goals, app.year, dayDialog)),
-    !app.category && h('section', { class: 'card wide' }, h('h2', {}, 'Categories'), h('div', { class: 'minis' }, groups.map(([name, list]) => h('div', {}, h('p', { class: 'between' }, h('strong', {}, name), h('span', {}, pct(core.mean(list, (g) => core.progressAt(ix, g))))), charts.line(ix, list, app.year, { small: true }))))),
-    h('section', { class: 'card wide' }, h('h2', {}, 'Goals'), h('div', { class: 'minis' }, goals.map((g) => h('a', { href: `#/goal/${g.id}` }, h('p', { class: 'between' }, h('strong', {}, g.title), h('span', {}, pct(core.progressAt(ix, g)))), ['total', 'limit'].includes(g.kind) || core.rollup(ix, g) ? charts.months(ix, g, app.year) : charts.line(ix, [g], app.year, { small: true }))))),
-    h('section', { class: 'card wide' }, h('h2', {}, 'Where things stood at the end of each month'), monthTable(view))),
-  ];
-}
-
-// A row for each category, which unfolds into its goals and subcategories.
-const unfoldedRows = new Set();
-function monthTable({ ix, cats, inside, every }) {
-  const ends = MONTHS.map((_, i) => `${app.year}-${String(i + 1).padStart(2, '0')}`).map((m) => (m <= today().slice(0, 7) ? `${m}-31` : null));
-  const cells = (goals) => ends.map((d) => h('td', {}, d ? pct(core.mean(goals, (g) => core.progressAt(ix, g, d))) : ''));
-  const body = h('tbody');
-  const group = (id, name, list, depth) => {
-    const goals = core.measured(ix, list);
-    if (!goals.length) return [];
-    const open = unfoldedRows.has(id);
-    const subs = cats.filter((c) => c.parentId === id);
-    const own = goals.filter((g) => !subs.some((c) => c.id === g.categoryId));
-    return [h('tr', { class: `group d${depth}` }, h('th', { scope: 'row' }, h('button', { 'aria-expanded': String(open), 'data-row': id, onclick: () => { unfoldedRows[open ? 'delete' : 'add'](id); draw(); body.querySelector(`[data-row="${CSS.escape(id)}"]`).focus(); } }, h('i', { 'aria-hidden': 'true' }, '›'), name)), cells(goals)),
-      open && [own.map((g) => h('tr', { class: `d${depth + 1}` }, h('th', { scope: 'row' }, h('a', { href: `#/goal/${g.id}` }, g.title)), cells([g]))), subs.map((c) => group(c.id, c.name, inside(c.id), depth + 1))]];
-  };
-  const top = app.category ? cats.filter((c) => c.id === app.category) : cats.filter((c) => !c.parentId);
-  if (app.category) unfoldedRows.add(app.category);
-  const loose = every.filter((g) => !cats.some((c) => c.id === g.categoryId));
-  const draw = () => body.replaceChildren(...[top.map((c) => group(c.id, c.name, inside(c.id), 0)), loose.length ? group('none', 'No category', loose, 0) : []].flat(9).filter(Boolean));
-  draw();
-  return h('div', { class: 'scroller', tabindex: 0, role: 'region', 'aria-label': 'Month table' }, h('table', { class: 'monthly' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Category'), MONTHS.map((m) => h('th', { scope: 'col' }, m)))), body));
-}
 
 // ---------- Orbit ----------
 // First a ring for each category. Pressing one shows what is inside it: its subcategories, and then its goals.

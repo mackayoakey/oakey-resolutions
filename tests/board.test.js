@@ -52,7 +52,7 @@ test('the board waits for enough goals, unless the person already arranged one',
   assert.equal(core.hasBoard(data({ goals: [goal('g')], blocks: [{ id: 'block:year', of: 'year', order: 0, updatedAt: 1 }] }), 2027), true);
 });
 
-const STANDARD = ['focus', 'year', 'standing', 'week', 'categories', 'heat', 'months'];
+const STANDARD = ['focus', 'year', 'standing', 'week', 'categories', 'heat', 'months', 'recent'];
 
 test('the board is about the year, with tiles for one goal only where they were added', () => {
   const d = data({ goals: [goal('g'), goal('h')] });
@@ -64,7 +64,7 @@ test('the board is about the year, with tiles for one goal only where they were 
 test('an arranged board keeps its order until it is handed back', () => {
   const d = data({ goals: [goal('g')] });
   d.blocks = ['week', 'months', 'year', 'heat', 'standing', 'categories'].map((of, i) => ({ id: `block:${of}`, of, order: i * 10, updatedAt: 1 }));
-  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['focus', 'week', 'months', 'year', 'heat', 'standing', 'categories']);
+  assert.deepEqual(core.blocks(d, 2027).map((b) => b.of), ['focus', 'recent', 'week', 'months', 'year', 'heat', 'standing', 'categories']);
   // A tile that was only moved keeps its standard size.
   assert.equal(core.blocks(d, 2027).find((b) => b.of === 'categories').size, 'full');
   d.blocks = d.blocks.map((b) => ({ ...b, auto: true }));

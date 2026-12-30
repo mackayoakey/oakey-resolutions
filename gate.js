@@ -1,12 +1,12 @@
 // gate.js: what comes before the app on a device that is not open: welcome, passcode, naming the device.
 import * as access from './access.js';
 import { app, save } from './store.js';
-import { field, h } from './ui.js';
+import { brand, field, h } from './ui.js';
 import { connectForm } from './settings.js';
 
 const state = { fresh: false, passed: false, reset: false, forgot: false };
 
-const screen = (title, ...body) => h('section', { class: 'gate card' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 64, height: 64 }), h('h1', {}, title), body);
+const screen = (title, ...body) => h('section', { class: 'gate card' }, brand(), h('h1', {}, title), body);
 const link = (text, onclick) => h('button', { type: 'button', class: 'btn quiet', onclick }, text);
 const code = (name, label, auto) => field(label, h('input', { name, type: 'password', inputmode: 'numeric', maxlength: 8, required: true, autocomplete: auto }));
 

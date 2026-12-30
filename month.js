@@ -56,9 +56,10 @@ export function focusTile({ ix }) {
   return { title: month && (!list || list.length) ? `Focus for ${nameOf(month)}` : 'Last month', body: [
     recap && h('div', { class: 'between strip' }, h('p', {}, h('strong', {}, `${nameOf(recap.month)} is done. `), h('span', { class: 'muted' }, `${inShort(recap)}.`)), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => recapDialog(recap.month) }, 'See the recap'), h('button', { class: 'btn quiet', onclick: () => putAway(recap.month) }, 'Not now'))),
     month && !list && h('div', { class: 'between strip' }, h('p', { class: 'muted' }, 'Choose a few goals to put first this month.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => focusDialog(month) }, 'Choose goals'), h('button', { class: 'btn quiet', onclick: () => choose(month, []) }, 'Not this month'))),
-    list?.length > 0 && [h('ul', { class: 'focus' }, list.map((g) => h('li', {}, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('span', { class: isBehind(ix, g) ? 'behind' : 'muted' }, paceText(ix, g))),
-      logButton(ix, g, 'btn'), scaleOf(ix, g), weekText(ix, g) && h('small', {}, weekText(ix, g))))), h('button', { class: 'btn quiet change', onclick: () => focusDialog(month) }, 'Change')],
-  ] };
+    // One card for each goal, all the same size, with the same thing in the same place.
+    list?.length > 0 && h('ul', { class: 'focus', css: { '--n': list.length } }, list.map((g) => h('li', {}, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title)), h('small', { class: isBehind(ix, g) ? 'behind' : '' }, weekText(ix, g) || paceText(ix, g)), scaleOf(ix, g),
+      h('div', { class: 'between' }, h('strong', {}, core.isMind(ix, g) ? '' : pct(core.progressAt(ix, g))), logButton(ix, g, 'btn'))))),
+  ], action: list?.length > 0 && h('button', { class: 'btn quiet', onclick: () => focusDialog(month) }, 'Change') };
 }
 
 // ---------- the recap ----------
@@ -83,10 +84,10 @@ export function recapDialog(month) {
 }
 
 // On the Charts page: a recap for every month so far, and the way to the journal.
-export function monthsCard() {
+export function recapButtons() {
   const months = MONTHS.map((name, i) => [name, `${app.year}-${String(i + 1).padStart(2, '0')}`]).filter(([, m]) => m <= today().slice(0, 7));
-  return h('section', { class: 'card wide' }, h('div', { class: 'between head' }, h('h2', {}, 'Look back'), h('a', { class: 'btn', href: '#/journal' }, 'Journal')),
-    months.length ? h('div', { class: 'row' }, months.map(([name, m]) => h('button', { class: 'btn', 'aria-label': `Recap of ${nameOf(m)}`, onclick: () => recapDialog(m) }, name))) : h('p', { class: 'muted' }, `Each month of ${app.year} gets a recap here.`));
+  return [months.length ? h('div', { class: 'row' }, months.map(([name, m]) => h('button', { class: 'btn', 'aria-label': `Recap of ${nameOf(m)}`, onclick: () => recapDialog(m) }, name))) : h('p', { class: 'muted' }, `Each month of ${app.year} gets a recap here.`),
+    h('p', {}, h('a', { class: 'btn', href: '#/journal' }, 'Open the journal'))];
 }
 
 // ---------- the journal ----------

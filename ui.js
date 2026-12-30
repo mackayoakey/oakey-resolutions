@@ -15,6 +15,9 @@ function make(el, props, kids) {
 export const h = (tag, props, ...kids) => make(document.createElement(tag), props, kids);
 export const s = (tag, props, ...kids) => make(document.createElementNS('http://www.w3.org/2000/svg', tag), props, kids);
 export const $ = (id) => document.getElementById(id);
+// What scrolls: on a wide screen the page inside the window, so that the menu beside it stands still. On a phone the window.
+export const isWide = () => innerWidth >= 900;
+export const scroller = () => (isWide() ? $('app') : document.scrollingElement);
 
 const ICONS = {
   board: 'M3 3h7v9H3zM13 3h6v5h-6zM13 11h6v8h-6zM3 15h7v4H3z',
@@ -43,7 +46,7 @@ const one = (n, unit) => (n === 1 && /[^s]s$/.test(unit) ? unit.slice(0, -1) : u
 export const withUnit = (n, unit) => (money(unit) || !unit ? amount(n, unit) : `${amount(n, unit)}${unit === '%' ? '' : ' '}${one(n, unit)}`);
 const parse = (iso) => new Date(`${iso}T12:00:00`);
 export const date = (iso, more = {}) => parse(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...more });
-export const moment = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const moment = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' });
 export const MONTHS = Array.from({ length: 12 }, (_, i) => parse(`2027-${String(i + 1).padStart(2, '0')}-01`).toLocaleDateString(undefined, { month: 'short' }));
 
 // ---------- forms ----------
@@ -56,6 +59,9 @@ export const choice = (name, list, chosen, onpick) => h('div', { class: 'choice'
 
 // ---------- dialogs ----------
 
+// The mark from the app icon beside the name, whose "o" is the same orange sun.
+export const brand = () => h('span', { class: 'brand', role: 'img', 'aria-label': 'Resolutions' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 36, height: 36 }), h('span', { 'aria-hidden': 'true' }, 'Res', h('i'), 'lutions'));
+
 const dialog = () => $('dialog');
 export const closeDialog = () => dialog().close();
 export function showDialog(title, sub, ...body) {
@@ -63,6 +69,7 @@ export function showDialog(title, sub, ...body) {
     h('header', { class: 'dhead' }, h('div', {}, sub && h('p', { class: 'muted' }, sub), h('h2', { id: 'dtitle' }, title)),
       h('button', { type: 'button', class: 'icon', 'aria-label': 'Close', onclick: closeDialog }, icon('close', 18))),
     ...body.flat(3).filter(Boolean));
+  dialog().className = '';
   if (!dialog().open) dialog().showModal();
   dialog().scrollTop = 0;
 }
@@ -246,7 +253,7 @@ export function sortable(lists, { handle, ondrop }) {
         const edge = 70;
         const speed = point.y < edge ? point.y - edge : point.y > innerHeight - edge ? point.y - innerHeight + edge : 0;
         if (speed) {
-          scrollBy(0, speed / 5);
+          scroller().scrollBy(0, speed / 5);
           place();
         }
         frame = requestAnimationFrame(tick);
@@ -265,7 +272,7 @@ export function sortable(lists, { handle, ondrop }) {
         place();
       };
       const end = () => {
-        grip.removeEventListener('pointermove', onmove);
+        for (const [type, f] of heard) removeEventListener(type, f, true);
         cancelAnimationFrame(frame);
         if (!hold) return;
         // The press that ends a drag should not also open the item's options.
@@ -277,9 +284,10 @@ export function sortable(lists, { handle, ondrop }) {
           finish(before);
         });
       };
-      grip.addEventListener('pointermove', onmove);
-      grip.addEventListener('pointerup', end, { once: true });
-      grip.addEventListener('pointercancel', end, { once: true });
+      // Moving an item to another list lets go of the pointer, so the whole window listens.
+      const mine = (f) => (m) => { if (m.pointerId === e.pointerId) f(m); };
+      const heard = [['pointermove', mine(onmove)], ['pointerup', mine(end)], ['pointercancel', mine(end)]];
+      for (const [type, f] of heard) addEventListener(type, f, true);
     });
   }
 }
