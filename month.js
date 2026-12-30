@@ -10,7 +10,7 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- focus ----------
 
-const chosen = (ix, month) => core.focusOf(app.data, month)?.map((id) => ix.byId.get(id)).filter((g) => g && g.year === app.year) ?? null;
+const chosen = (ix, month) => core.focusOf(app.data, month)?.map((id) => ix.byId.get(id)).filter((g) => g && ix.goals.includes(g) && g.year === app.year) ?? null;
 const choose = (month, goals) => { put('settings', { id: `focus:${month}`, goals }); save(); };
 
 function focusDialog(month) {
@@ -73,7 +73,7 @@ const thisMonday = () => core.daysLater(today(), -((core.weekday(today()) + 6) %
 const weekDue = () => core.weekday(today()) < 2 && today() >= `${app.year}-01-03` && today() < `${app.year}-12-31` && !core.weekOf(app.data, core.reviewWeek(today()));
 function weekPicks(ix) {
   const item = core.weekOf(app.data, core.reviewWeek(today())) ?? core.weekOf(app.data, thisMonday());
-  const list = item?.goals.map((id) => ix.byId.get(id)).filter((g) => g && !g.aside && g.year === app.year) ?? [];
+  const list = item?.goals.map((id) => ix.byId.get(id)).filter((g) => g && ix.goals.includes(g) && g.year === app.year) ?? [];
   return list.length ? list : null;
 }
 export function weekDialog() {
@@ -145,7 +145,7 @@ const entries = (list) => h('ul', { class: 'rows journal' }, list.map(({ goal, e
 
 export function journalScreen() {
   const { ix, all } = scope();
-  const list = [...core.journal(ix, all), ...weekNotes(app.year).map((week) => ({ week, entry: { date: week.on } }))].sort((a, b) => b.entry.date.localeCompare(a.entry.date));
+  const list = [...core.journal(ix, [...all, ...ix.untracked.filter((g) => g.year === app.year)]), ...weekNotes(app.year).map((week) => ({ week, entry: { date: week.on } }))].sort((a, b) => b.entry.date.localeCompare(a.entry.date));
   const months = [...new Set(list.map((x) => x.entry.date.slice(0, 7)))];
   return [h('a', { class: 'back', href: '#/charts' }, icon('back'), 'Charts'), h('header', { class: 'top' }, h('h1', {}, `Journal ${app.year}`)),
     !list.length && h('section', { class: 'card empty' }, h('h2', {}, 'Nothing here yet'), h('p', { class: 'muted' }, 'Notes you add to an update, and your check-ins, collect here.')),

@@ -92,7 +92,10 @@ export const seasonOn = (data, goal, day) => { const up = data.categories.find((
 
 // The category itself, and the ones inside it.
 export const categoryFamily = (data, id) => categories(data).filter((c) => c.id === id || c.parentId === id).map((c) => c.id);
-export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year && !g.aside).sort(byOrder);
+export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year && !g.aside && isTracked(g, data.goals)).sort(byOrder);
+// Whether a goal counts and shows on the board, in Orbit and in Charts. Every goal can be switched on or off (goal.tracked).
+// Until it is, one without a number is off, unless it has sub-goals. A sub-goal goes along with its goal.
+export const isTracked = (goal, all) => Boolean(goal.parentId) || (goal.tracked ?? (goal.kind !== 'mind' || all.some((k) => k.parentId === goal.id && !k.deleted)));
 export const childrenOf = (data, goalId) => alive(data.goals).filter((g) => g.parentId === goalId).sort(byOrder);
 // A goal linked to another app (goal.source) counts only the entries copied from it, and other goals only their own.
 // So linking a goal, or unlinking it, never mixes the two or loses what was typed in.
@@ -107,9 +110,9 @@ export function entriesOf(data, goalId) {
 // An index is built once for each drawing of the screen, so that a chart can ask about many days quickly.
 // today is only needed for limits, which are kept a day at a time.
 export function index(data, today = toISO(new Date())) {
-  // Goals that were set aside can still be opened, but no list or average has them.
+  // Goals that were set aside or are not tracked can still be opened, but no list or average has them.
   const every = alive(data.goals).sort(byOrder);
-  const goals = every.filter((g) => !g.aside);
+  const goals = every.filter((g) => !g.aside && isTracked(g, every));
   const byId = new Map(every.map((g) => [g.id, g]));
   const kids = new Map();
   for (const g of every) if (g.parentId) kids.set(g.parentId, [...(kids.get(g.parentId) ?? []), g]);
@@ -121,7 +124,7 @@ export function index(data, today = toISO(new Date())) {
     entries.get(g.id).push(e);
   }
   for (const list of entries.values()) list.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
-  return { today, goals, aside: every.filter((g) => g.aside), eased: easing(data), byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [], known: new Map() };
+  return { today, goals, aside: every.filter((g) => g.aside), untracked: every.filter((g) => !g.aside && !isTracked(g, every)), eased: easing(data), byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [], known: new Map() };
 }
 
 // Where a goal stood at the end of a day, in its own unit. Without a day, where it stands with everything logged.

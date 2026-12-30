@@ -135,14 +135,14 @@ test('a limit moves with the calendar while it is kept, and falls behind when it
 });
 
 test('goals to keep in mind have no progress and change no average', () => {
-  const d = make([goal({ target: 10 }), goal({ id: 'm', kind: 'mind', target: null }), goal({ id: 'n', kind: 'mind', target: null })], [entry({ value: 5 }), entry({ id: 'x', goalId: 'm', value: 4 })], []);
+  const d = make([goal({ target: 10 }), goal({ id: 'm', kind: 'mind', target: null, tracked: true }), goal({ id: 'n', kind: 'mind', target: null, tracked: true })], [entry({ value: 5 }), entry({ id: 'x', goalId: 'm', value: 4 })], []);
   const ix = c.index(d);
   assert.equal(c.standing(ix, ix.byId.get('m'), '2027-12-01').state, 'mind');
   assert.equal(c.summary(d, 2027).progress, 0.5);
   assert.equal(c.series(ix, ix.goals, 2027, '2027-12-31').at(-1).p, 0.5);
   // The one that has waited longest comes first, and those never checked in take turns.
   assert.deepEqual(c.mindful(ix, ix.goals, '2027-07-01').map((g) => g.id), ['n', 'm']);
-  const three = c.index(make(['a', 'b', 'c', 'e', 'f'].map((id) => goal({ id, kind: 'mind' }))));
+  const three = c.index(make(['a', 'b', 'c', 'e', 'f'].map((id) => goal({ id, kind: 'mind', tracked: true }))));
   const first = new Set(['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-02-01'].map((day) => c.mindful(three, three.goals, day)[0].id));
   assert.equal(first.size, 5);
   assert.ok(!c.blocks(d, 2027).some((b) => b.of === 'goal:m'));

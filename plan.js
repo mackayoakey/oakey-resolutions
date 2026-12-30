@@ -2,7 +2,7 @@
 // what a goal would take.
 import * as core from './core.js';
 import * as charts from './charts.js';
-import { app, categoryOptions, on, put, save, scope, today } from './store.js';
+import { app, categoryName, categoryOptions, on, put, save, scope, today } from './store.js';
 import { amount, choice, closeDialog, date, field, formDialog, h, num, options, removeButton, showDialog, toast, withUnit } from './ui.js';
 
 const yearEnd = () => `${app.year}-12-31`;
@@ -153,12 +153,64 @@ export function asideList(ix) {
     h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('small', {}, `Since ${date(g.aside)}`)), h('button', { class: 'btn', 'aria-label': `Bring back ${g.title}`, onclick: () => bringBack(g) }, 'Bring back')))));
 }
 
+// ---------- goals that are not tracked ----------
+
+// Saves which goals are tracked: a list of [goal, on]. Nothing is saved for a goal that is already so.
+function track(ix, list) {
+  const before = list.filter(([g, on]) => ix.untracked.includes(g) === on).map(([g, on]) => { put('goals', { ...g, tracked: on }); return g; });
+  save();
+  return before.length ? () => { for (const g of before) put('goals', g); save(); } : null;
+}
+export function trackOne(ix, goal, on) {
+  toast(`${on ? 'Tracked again' : 'Not tracked'}: ${goal.title}`, track(ix, [[goal, on]]));
+}
+// Every goal of the year in one list, to switch many at once.
+export function trackDialog() {
+  const ix = core.index(app.data);
+  const every = core.alive(app.data.goals).filter((g) => g.year === app.year && !g.parentId && !g.aside).map((g) => ix.byId.get(g.id));
+  const cats = core.categories(app.data);
+  const mainOf = (g) => { const c = cats.find((x) => x.id === g.categoryId); return c ? c.parentId ?? c.id : null; };
+  const order = new Map(cats.map((c, i) => [c.id, i]));
+  const sorted = [...every].sort((a, b) => (order.get(a.categoryId) ?? 999) - (order.get(b.categoryId) ?? 999) || (a.order ?? 0) - (b.order ?? 0));
+  const total = h('strong', { role: 'status' });
+  const boxes = [];
+  const draw = () => {
+    total.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} tracked`;
+    for (const s of sections) s.sync();
+  };
+  const sections = [...cats.filter((c) => !c.parentId).map((c) => [c.name, sorted.filter((g) => mainOf(g) === c.id)]), ['No category', sorted.filter((g) => !mainOf(g))]].filter(([, l]) => l.length).map(([name, list]) => {
+    const mine = list.map((g) => h('input', { type: 'checkbox', name: 'goal', value: g.id, checked: !ix.untracked.includes(g), onchange: () => draw() }));
+    boxes.push(...mine);
+    const all = h('button', { type: 'button', class: 'btn quiet', onclick: () => { const on = mine.some((b) => !b.checked); for (const b of mine) b.checked = on; draw(); } });
+    return { sync: () => { const on = mine.some((b) => !b.checked); all.textContent = on ? 'All on' : 'All off'; all.setAttribute('aria-label', `${name}: turn all ${on ? 'on' : 'off'}`); },
+      el: h('fieldset', { class: 'picks', 'aria-label': name }, h('div', { class: 'between' }, h('h3', {}, name), all), list.map((g, i) => h('label', {}, mine[i], h('span', {}, g.title)))) };
+  });
+  formDialog('Choose what to track', null, [
+    h('p', { class: 'muted' }, 'A goal without a check stays out of the board, Orbit, Charts and updates. It waits under “Not tracked” at the bottom of Goals, with its history.'), sections.map((x) => x.el)], {
+    extra: total,
+    onsave: () => {
+      const undo = track(ix, boxes.map((b) => [ix.byId.get(b.value), b.checked]));
+      if (undo) toast(`${total.textContent}`, undo);
+    },
+  });
+  draw();
+}
+let open = false; // whether the list is unfolded, while the app is open
+export function untrackedList(ix) {
+  const list = ix.untracked.filter((g) => g.year === app.year && (!app.category || core.categoryFamily(app.data, app.category).includes(g.categoryId)));
+  const choose = h('button', { class: 'btn quiet', onclick: trackDialog }, 'Choose what to track');
+  if (!list.length) return !app.category && ix.goals.some((g) => g.year === app.year) && h('div', { class: 'row asides' }, choose);
+  return h('details', { class: 'card foldcard asides', open, ontoggle: (e) => { open = e.currentTarget.open; } }, h('summary', {}, h('span', {}, 'Not tracked'), h('small', {}, list.length)), h('ul', { class: 'rows' }, list.map((g) => h('li', { class: 'between' },
+    h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('small', {}, categoryName(g.categoryId))), h('button', { class: 'btn quiet', 'aria-label': `Track ${g.title}`, onclick: () => trackOne(ix, g, true) }, 'Track')))), h('div', { class: 'row' }, choose));
+}
+
 // ---------- what would it take? ----------
 
 // A slider for how much a week, and where that ends up. It only tries things out: nothing is saved.
 export function takeCard(ix, goal) {
   const look = core.outlook(ix, goal, today());
   const started = today() >= (goal.startDate ?? `${goal.year}-01-01`);
+  if (ix.untracked.includes(goal)) return null;
   const late = !goal.aside && canRestart(ix, [goal]);
   const back = goal.restart && h('div', { class: 'between strip' }, h('p', { class: 'muted' }, `Its pace starts from ${date(goal.restart.date)}.`), h('button', { class: 'btn quiet', onclick: () => { const undo = change(ix, core.family(ix, goal).filter((g) => g.restart).map((g) => ({ ...g, restart: null }))); save(); toast('Back to the first pace', undo); } }, 'Use the first pace'));
   const again = late && h('div', { class: 'between strip' }, h('p', {}, h('strong', {}, 'Fell off for a while? '), h('span', { class: 'muted' }, 'Spread what is left over the rest of the year.')), h('button', { class: 'btn', onclick: () => freshDialog(goal) }, 'Recalculate'));

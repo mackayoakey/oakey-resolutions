@@ -4,7 +4,7 @@ import * as sources from './sources.js';
 import * as access from './access.js';
 import { checkRepo } from './github.js';
 import { categoryList, categoryMenu } from './goals.js';
-import { seasonsList } from './plan.js';
+import { seasonsList, trackDialog } from './plan.js';
 import { app, KEY, keep, on, put, readApps, save, setStatus, sync, today } from './store.js';
 import { VERSION, VERSIONS } from './versions.js';
 import { $, choice, closeDialog, date, field, formDialog, grip, h, icon, moment, num, removeButton, showDialog, sortable, toast } from './ui.js';
@@ -143,6 +143,7 @@ function generalPage() {
     h('div', {},
       card('This app',
         setting('Appearance', 'Each device keeps its own.', choice('look', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], window.look.get(), (v) => window.look.set(v))),
+        setting('Tracked goals', 'Which goals count and show on the board.', h('button', { class: 'btn', onclick: trackDialog }, 'Choose')),
         setting('Offline', ready),
         setting('Backup', 'Restoring adds what is missing here, and changes nothing else.', h('button', { class: 'btn', onclick: downloadBackup }, 'Download'),
           h('label', { class: 'btn filebtn' }, 'Restore', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Restore backup', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } }))),

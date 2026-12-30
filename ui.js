@@ -32,6 +32,7 @@ const ICONS = {
   down: 'M6 9l5 5 5-5',
   more: 'M4.5 11h.01M11 11h.01M17.5 11h.01',
   next: 'M9 5l6 6-6 6',
+  hide: 'M2.5 11S5.5 5.5 11 5.5 19.5 11 19.5 11 16.5 16.5 11 16.5 2.5 11 2.5 11zM4.5 17.5l13-13',
 };
 export const icon = (name, size = 22) => s('svg', { 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 22 22', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s('path', { d: ICONS[name] }));
 

@@ -301,7 +301,7 @@ export function orbitScreen(redraw) {
   const { ix, goals, cats } = view;
   if (!view.all.length) return [emptyYear()];
   const items = orbitItems(view);
-  if (!items.length) return [h('section', { class: 'card empty' }, h('h2', {}, 'Nothing to chart here'), h('p', { class: 'muted' }, 'These goals are kept in mind, without a number.'))];
+  if (!items.length) return [h('section', { class: 'card empty' }, h('h2', {}, 'Nothing to chart here'), h('p', { class: 'muted' }, 'These goals have no number.'))];
   const pick = (id) => {
     if (items.find((x) => x.id === id).inside) app.category = id;
     else picked = picked === id ? null : id;
