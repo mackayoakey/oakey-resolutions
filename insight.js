@@ -5,6 +5,7 @@ import * as charts from './charts.js';
 import { headline } from './board.js';
 import { dayDialog, emptyYear } from './goals.js';
 import { recapButtons } from './month.js';
+import { familyDialog, posterDialog } from './share.js';
 import { isThin, withSample } from './sample.js';
 import { app, on, put, save, scope, today } from './store.js';
 import { $, MONTHS, amount, date, grip, h, icon, isWide, menuButton, pct, showDialog, sortable, toast, withUnit } from './ui.js';
@@ -130,6 +131,7 @@ const CHARTS = {
   rhythm: { name: 'Your rhythm', about: 'The days of the week you show up', body: rhythm },
   heat: { name: 'Every day', about: 'Darker is a busier day', wide: true, body: heat },
   back: { name: 'Look back', about: 'A recap of each month, and the journal', wide: true, body: () => recapButtons() },
+  share: { name: 'Save and share', about: 'The year as a picture, and a page for the family', wide: true, body: () => h('div', { class: 'row' }, h('button', { class: 'btn', onclick: posterDialog }, 'The year on one page'), h('button', { class: 'btn', onclick: familyDialog }, 'A page for the family')) },
   table: { name: 'Month by month', about: 'Where things stood at the end of each month', wide: true, body: monthTable },
   each: { name: 'Every goal on its own', about: 'One small chart for each, by category', wide: true, body: each },
 };

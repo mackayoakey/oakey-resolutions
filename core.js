@@ -22,7 +22,8 @@ export const typeOf = (goal) => (goal.kind === 'total' && goal.rate ? 'regular' 
 // Every list is joined item by item when two devices sync. Older files may lack the later ones.
 //   blocks: the tiles on the board that were added or changed   ideas: notes for improving this app
 //   cheers: which finished goals have been celebrated, so each is celebrated once
-//   settings: the passcode check (id "lock"), each month's focus goals (id "focus:2027-01"), and the order of the Charts page (id "charts")   devices: names, and when one was signed out from another
+//   settings: the passcode check (id "lock"), each month's focus goals (id "focus:2027-01"), the order of the Charts page (id "charts"),
+//     stretches with a gentler pace ("season:…"), weekly reviews ("week:2027-01-04"), and who the family page shows ("family")   devices: names, and when one was signed out from another
 //   visits: sign-ins and sessions, one item per device. Only that device writes it, so counts are never lost in a join.
 const LISTS = ['categories', 'goals', 'entries', 'blocks', 'ideas', 'cheers', 'settings', 'devices', 'visits'];
 export const emptyData = () => ({ version: DATA_VERSION, onboarded: false, ...Object.fromEntries(LISTS.map((k) => [k, []])) });
@@ -57,9 +58,41 @@ export function categories(data) {
   const top = (c) => tops.has(c.id) || !tops.has(c.parentId);
   return all.filter(top).flatMap((c) => [{ ...c, parentId: null }, ...all.filter((s) => !top(s) && s.parentId === c.id)]);
 }
+// ---------- seasons ----------
+// A stretch when less is expected, such as a vacation (ease 0) or a busy month (ease 0.5). It is a settings item with the id
+// "season:…": { name, from, to, ease, categoryId }, where no category means every goal. What is not expected during it is
+// spread over the days that are left, so the pace is worked out again by itself.
+export const seasons = (data, year) => alive(data.settings).filter((s) => s.id.startsWith('season:') && (!year || (s.from <= `${year}-12-31` && s.to >= `${year}-01-01`))).sort((a, b) => a.from.localeCompare(b.from));
+// For each category, the days that count for less: [[day number, what is taken off]].
+function easing(data) {
+  const all = seasons(data);
+  const parents = new Map(alive(data.categories).map((c) => [c.id, c.parentId]));
+  const known = new Map();
+  return (categoryId = null) => {
+    if (!all.length) return [];
+    if (!known.has(categoryId)) {
+      const days = new Map();
+      for (const s of all) {
+        if (s.categoryId && s.categoryId !== categoryId && s.categoryId !== parents.get(categoryId)) continue;
+        for (let d = dayNumber(s.from); d <= dayNumber(s.to); d++) days.set(d, Math.max(days.get(d) ?? 0, 1 - s.ease));
+      }
+      known.set(categoryId, [...days]);
+    }
+    return known.get(categoryId);
+  };
+}
+// How many days there are from one date to another, both counted, with the ones in a season counting for less.
+function span(ix, categoryId, from, to) {
+  const [a, b] = [dayNumber(from), dayNumber(to)];
+  if (b < a) return 0;
+  return ix.eased(categoryId).reduce((n, [d, cut]) => (d >= a && d <= b ? n - cut : n), b - a + 1);
+}
+// The season a day is in for a goal, if any.
+export const seasonOn = (data, goal, day) => { const up = data.categories.find((c) => c.id === goal.categoryId)?.parentId; return seasons(data).find((s) => day >= s.from && day <= s.to && (!s.categoryId || s.categoryId === goal.categoryId || s.categoryId === up)); };
+
 // The category itself, and the ones inside it.
 export const categoryFamily = (data, id) => categories(data).filter((c) => c.id === id || c.parentId === id).map((c) => c.id);
-export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year).sort(byOrder);
+export const goalsOf = (data, year) => alive(data.goals).filter((g) => g.year === year && !g.aside).sort(byOrder);
 export const childrenOf = (data, goalId) => alive(data.goals).filter((g) => g.parentId === goalId).sort(byOrder);
 // A goal linked to another app (goal.source) counts only the entries copied from it, and other goals only their own.
 // So linking a goal, or unlinking it, never mixes the two or loses what was typed in.
@@ -74,10 +107,12 @@ export function entriesOf(data, goalId) {
 // An index is built once for each drawing of the screen, so that a chart can ask about many days quickly.
 // today is only needed for limits, which are kept a day at a time.
 export function index(data, today = toISO(new Date())) {
-  const goals = alive(data.goals).sort(byOrder);
-  const byId = new Map(goals.map((g) => [g.id, g]));
+  // Goals that were set aside can still be opened, but no list or average has them.
+  const every = alive(data.goals).sort(byOrder);
+  const goals = every.filter((g) => !g.aside);
+  const byId = new Map(every.map((g) => [g.id, g]));
   const kids = new Map();
-  for (const g of goals) if (g.parentId) kids.set(g.parentId, [...(kids.get(g.parentId) ?? []), g]);
+  for (const g of every) if (g.parentId) kids.set(g.parentId, [...(kids.get(g.parentId) ?? []), g]);
   const entries = new Map();
   for (const e of alive(data.entries)) {
     const g = byId.get(e.goalId);
@@ -86,7 +121,7 @@ export function index(data, today = toISO(new Date())) {
     entries.get(g.id).push(e);
   }
   for (const list of entries.values()) list.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
-  return { today, goals, byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [], known: new Map() };
+  return { today, goals, aside: every.filter((g) => g.aside), eased: easing(data), byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [], known: new Map() };
 }
 
 // Where a goal stood at the end of a day, in its own unit. Without a day, where it stands with everything logged.
@@ -164,16 +199,30 @@ export function expected(goal, today) {
   return clamp((dayNumber(today) - start + 1) / Math.max(1, end - start + 1));
 }
 
+// Where an even pace would be on a day. Seasons count for less. After a fresh start (goal.restart: the day it was made, and how
+// far the goal was) the pace runs from there to the goal's last day, so what is left is shared out over the time that is left.
+function paceAt(ix, goal, day) {
+  const from = goal.startDate ?? `${goal.year}-01-01`;
+  const to = lastDay(goal);
+  if (goal.kind === 'limit') return expected(goal, day);
+  const share = (a) => { const all = span(ix, goal.categoryId, a, to); return all > 0 ? clamp(span(ix, goal.categoryId, a, day < to ? day : to) / all) : day >= to ? 1 : 0; };
+  const r = goal.restart;
+  if (!r || day < r.date) return share(from);
+  const start = goal.start ?? 0;
+  const p = r.now != null && goal.target != null && goal.target !== start ? clamp((r.now - start) / (goal.target - start)) : r.p;
+  return p + (1 - p) * share(addDays(r.date, 1));
+}
 // How far along an even pace would be. Something that is only done or not done is expected on its last day, not bit by bit.
 // Steps that share their goal's last day are the exception: finishing one now and then is an even pace.
 export function dueAt(ix, goal, day) {
   if (isMind(ix, goal)) return 0;
   const kids = goal.kind === 'list' ? [] : measured(ix, ix.kids(goal.id));
-  if (!kids.length) return goal.kind === 'done' ? (expected(goal, day) >= 1 ? 1 : 0) : expected(goal, day);
+  if (!kids.length) return goal.kind === 'done' ? (expected(goal, day) >= 1 ? 1 : 0) : paceAt(ix, goal, day);
+  if (goal.restart && day >= goal.restart.date) return paceAt(ix, goal, day);
   const all = kids.map((k) => rollup(ix, k, day));
   const weights = rollup(ix, goal, day) ? all.map((r) => r.target - r.start) : kids.map(() => 1);
   const total = weights.reduce((a, b) => a + b, 0);
-  return total ? kids.reduce((n, k, i) => n + (isStep(ix, k) && lastDay(k) === lastDay(goal) ? expected(goal, day) : dueAt(ix, k, day)) * weights[i], 0) / total : 0;
+  return total ? kids.reduce((n, k, i) => n + (isStep(ix, k) && lastDay(k) === lastDay(goal) ? paceAt(ix, goal, day) : dueAt(ix, k, day)) * weights[i], 0) / total : 0;
 }
 const lastDay = (g) => g.due ?? `${g.year}-12-31`;
 const isStep = (ix, g) => g.kind === 'done' && !ix.kids(g.id).length;
@@ -206,6 +255,23 @@ export function thisPeriod(ix, goal, day) {
   return ix.entries(goal.id).filter((e) => e.date >= from && e.date <= day).reduce((n, e) => n + e.value, 0);
 }
 
+const PERIOD = { day: (d) => [d, d], week: (d) => { const a = addDays(d, -((weekday(d) + 6) % 7)); return [a, addDays(a, 6)]; }, month: (d) => [`${d.slice(0, 7)}-01`, monthEnd(d.slice(0, 7))] };
+// What the rate comes to in the period of this day. After a fresh start or around a season it is worked out again, so some
+// weeks ask for 4 instead of 3, and a full pause for 0. All of them together make the target.
+export function rateNow(ix, goal, day) {
+  const { count, per } = goal.rate;
+  const from = goal.startDate ?? `${goal.year}-01-01`;
+  if (goal.kind === 'limit' || day < from || (!goal.restart && !ix.eased(goal.categoryId).length)) return count;
+  const [a, b] = PERIOD[per](day);
+  const start = goal.start ?? 0;
+  const whole = (n) => (Number.isInteger(count) ? Math.ceil(n - 1e-6) : n);
+  const due = (d) => whole(start + (goal.target - start) * paceAt(ix, goal, d));
+  const r = goal.restart;
+  // In the period of a fresh start, what was logged before it still shows.
+  const need = r && r.date >= a && r.date <= b ? due(b) - valueAt(ix, goal, addDays(a, -1)) : due(b) - due(addDays(a, -1));
+  return Math.max(0, Number.isInteger(count) ? Math.round(need) : Math.round(need * 10) / 10);
+}
+
 // What this week still asks for, to finish on time: what was left on Monday, shared out evenly over the weeks to come. So a
 // slow month is spread thin and never piles up. { by, unit }, { done: true }, or { next: a date } when it is less than one
 // whole thing a week. null when it does not apply: a goal with a rate has thisPeriod().
@@ -219,10 +285,16 @@ export function weekNeed(ix, goal, today) {
   const monday = addDays(today, -((weekday(today) + 6) % 7));
   const first = monday > from ? monday : from;
   const before = at(addDays(first, -1)).now;
-  const share = (now.target - before) / Math.max(1, (daysBetween(first, to) + 1) / 7);
+  // A week in a season asks for less, or for nothing, and the weeks after it for a little more.
+  const sunday = [addDays(monday, 6), to].sort()[0];
+  const rest = span(ix, goal.categoryId, first, to);
+  const share = sunday >= to || rest <= 0 ? now.target - before : ((now.target - before) * span(ix, goal.categoryId, first, sunday)) / rest;
+  if (share <= 1e-9) return { paused: true };
   const whole = goal.kind === 'list' || (!inParts(now.unit) && Number.isInteger(now.target));
   if (whole && share < 1) {
-    const next = addDays(from, Math.ceil(((Math.floor(now.now) + 1 - now.start) / (now.target - now.start)) * (daysBetween(from, to) + 1)) - 1);
+    const part = (Math.floor(now.now) + 1 - now.start) / (now.target - now.start);
+    let next = addDays(from, Math.ceil(part * (daysBetween(from, to) + 1)) - 1);
+    if (goal.restart || ix.eased(goal.categoryId).length) for (next = today; next < to && paceAt(ix, goal, next) < part - 1e-9;) next = addDays(next, 1);
     return next >= today ? { next } : null;
   }
   const left = Math.min(share - (now.now - before), now.target - now.now);
@@ -284,13 +356,27 @@ export function series(ix, list, year, today) {
 export function paceLine(ix, list, year) {
   const goals = measured(ix, list);
   if (!goals.length) return [];
-  if (goals.length > 1) return [{ x: 0, p: 0 }, { x: 1, p: 1 }];
   const days = daysOf(year).length;
   const at = (day) => clamp((dayNumber(day) - dayNumber(`${year}-01-01`)) / days);
+  // It bends only where a season begins or ends, and starts over where a fresh start was made.
+  const starts = new Set(goals.map((g) => g.restart?.date).filter(Boolean));
+  const bends = new Set([...starts, ...goals.flatMap((g) => ix.eased(g.categoryId).map(([d]) => new Date(d * 86400000).toISOString().slice(0, 10)))].filter((d) => d.startsWith(`${year}-`)));
+  if (bends.size) {
+    const near = new Set([...bends].flatMap((d) => [addDays(d, -1), d]));
+    for (const g of goals) near.add(lastDay(g));
+    const pace = (day) => (goals.length > 1 ? groupPace(ix, goals, year, day) : dueAt(ix, goals[0], day));
+    const end = `${year}-12-31`;
+    return [{ x: 0, p: 0 }, ...[...near, end].filter((d, i, l) => d >= `${year}-01-01` && d <= end && l.indexOf(d) === i).sort().map((d) => ({ x: at(addDays(d, 1)), p: pace(d), jump: starts.has(d) }))];
+  }
+  if (goals.length > 1) return [{ x: 0, p: 0 }, { x: 1, p: 1 }];
   return [{ x: at(goals[0].startDate ?? `${year}-01-01`), p: 0 }, { x: at(addDays(lastDay(goals[0]), 1)), p: 1 }, { x: 1, p: 1 }];
 }
-// How much of the year has passed, 0 to 1: the even pace for a group of goals.
+// How much of the year has passed, 0 to 1.
 export const elapsed = (year, today) => expected({ year }, today);
+// The even pace for a group of goals: how much of the year has passed, unless a season or a fresh start says otherwise.
+export function groupPace(ix, goals, year, day) {
+  return mean(goals, (g) => (g.restart && day >= g.restart.date ? paceAt(ix, g, day) : paceAt(ix, { kind: g.kind, year, categoryId: g.categoryId }, day)));
+}
 
 // Where each goal ends up if it keeps going as it has so far: [{ g, p, end, late }], where end can be over 1. Something that
 // is only done or not done has no pace to follow, and neither has a goal in its first week.
@@ -304,8 +390,123 @@ export function heading(ix, list, today) {
       const end = valueAt(ix, g) / passed;
       return [{ g, p, end: end <= g.target ? 1 : g.target / end }];
     }
-    return [{ g, p, end: p / passed }];
+    // Two weeks after a fresh start, what came before it no longer says much.
+    const r = g.restart;
+    if (r && daysBetween(r.date, today) >= 14) {
+      const was = progressAt(ix, g, r.date);
+      const since = span(ix, g.categoryId, addDays(r.date, 1), today) / Math.max(1, span(ix, g.categoryId, addDays(r.date, 1), lastDay(g)));
+      return since > 0 ? [{ g, p, end: was + (p - was) / since }] : [];
+    }
+    const eased = paceAt(ix, { ...g, restart: null }, today);
+    return eased > 0 ? [{ g, p, end: p / eased }] : [];
   });
+}
+
+// ---------- looking ahead for one goal ----------
+
+// What is left and what it takes, by the week: { now, start, target, unit, whole, left, days, was, need, sofar }. days are the
+// ones left, was is the pace it was planned at, need what it takes from here, and sofar what it has been. null for a goal
+// without a pace, or a finished one.
+export function outlook(ix, goal, today) {
+  const kids = ix.kids(goal.id).length > 0;
+  if (['mind', 'limit'].includes(goal.kind) || (goal.kind === 'done' && !kids)) return null;
+  const parts = kids || goal.kind === 'list' ? rollup(ix, goal) : { start: goal.start ?? 0, target: goal.target, unit: goal.unit ?? '', now: valueAt(ix, goal) };
+  const all = parts ?? { start: 0, target: 100, unit: '%', now: progressAt(ix, goal) * 100 };
+  if (progressAt(ix, goal) >= 1 || all.target === all.start) return null;
+  const [from, to] = [goal.startDate ?? `${goal.year}-01-01`, lastDay(goal)];
+  const next = today < from ? from : addDays(today, 1);
+  const weeks = span(ix, goal.categoryId, next, to) / 7;
+  const gone = today < from ? 0 : span(ix, goal.categoryId, from, today) / 7;
+  const left = all.target - all.now;
+  return { ...all, whole: Boolean(parts) && Number.isInteger(all.target) && !inParts(all.unit), from: next, to, left, weeks,
+    was: (all.target - all.start) / Math.max(1 / 7, span(ix, goal.categoryId, from, to) / 7), need: weeks > 0 ? left / weeks : null, sofar: gone >= 1 ? (all.now - all.start) / gone : null };
+}
+// The day a goal is finished at this much a week, counted from the outlook's first day and slower in a season. null when that
+// is more than three years off.
+export function finishDay(ix, goal, look, rate) {
+  const cuts = new Map(ix.eased(goal.categoryId));
+  let left = Math.abs(look.left);
+  if (!(rate > 0)) return null;
+  for (let i = 0, day = dayNumber(look.from); i < 1100; i++, day++) {
+    left -= (rate / 7) * (1 - (cuts.get(day) ?? 0));
+    if (left <= 1e-9) return addDays(look.from, i);
+  }
+  return null;
+}
+// A target that the pace so far would reach: whole when the goal is, and never less than what is there already.
+export function smaller(ix, goal, today) {
+  const look = outlook(ix, reopened(goal, today), today);
+  if (!look || !look.weeks || (ix.kids(goal.id).length && goal.kind !== 'list')) return null;
+  const down = look.target < look.start;
+  const pace = look.sofar && Math.abs(look.sofar) > Math.abs(look.was) * 0.05 ? look.sofar : look.was / 2;
+  const raw = look.now + pace * look.weeks;
+  const k = look.whole || Math.abs(look.target - look.start) >= 50 ? 1 : 10;
+  const next = down ? Math.ceil(raw * k) / k : Math.max(Math.floor(raw * k) / k, Math.floor(look.now) + 1, goal.kind === 'list' ? ix.kids(goal.id).length : 0);
+  return (down ? next > look.target : next < look.target) ? next : null;
+}
+// Which of the goals that are behind asks for the most. Changing that one frees the most time. Small goals go first, and big
+// ones last: [{ g, look, load }], where load is how many times the planned pace it now takes.
+export function overload(ix, goals, today) {
+  return measured(ix, goals).filter((g) => standing(ix, g, today).state === 'behind').map((g) => ({ g, look: outlook(ix, reopened(g, today), today) })).filter((x) => x.look?.need != null)
+    .map((x) => ({ ...x, load: x.look.need / x.look.was })).sort((a, b) => b.load / weightOf(b.g) - a.load / weightOf(a.g));
+}
+// "Read 12 books" becomes "Read 8 books" along with its number.
+export const retitle = (title, from, to) => title.replace(/(?<![\d.,])\d[\d,]*(?:\.\d+)?(?!\d)/g, (m) => (Number(m.replaceAll(',', '')) === from ? (m.includes(',') || to >= 10000 ? to.toLocaleString('en-US') : String(to)) : m));
+// A goal whose last day has passed gets the rest of the year.
+export const reopened = (goal, today) => (lastDay(goal) <= today && today < `${goal.year}-12-31` ? { ...goal, due: `${goal.year}-12-31` } : goal);
+// The goal as it is after a fresh start on this day, with a smaller target if one was chosen.
+export function freshGoal(ix, was, today, target) {
+  const goal = reopened(was, today);
+  const nests = ix.kids(goal.id).length > 0 && goal.kind !== 'list';
+  if (goal.kind === 'done' && !nests) return goal;
+  const now = nests ? null : goal.kind === 'list' ? null : valueAt(ix, goal);
+  const next = { ...goal, restart: { date: today, p: progressAt(ix, goal), now } };
+  if (target == null || target === goal.target) return next;
+  next.target = target;
+  if (goal.kind === 'list') next.restart.p = clamp((progressAt(ix, goal) * goal.target) / target);
+  if (goal.rate) {
+    const look = outlook(ix, goal, today);
+    const count = Math.max(1, Math.round((goal.rate.count * (target - look.now)) / Math.max(1e-9, look.was * look.weeks)));
+    next.rate = { ...goal.rate, count };
+    next.title = retitle(goal.title, goal.rate.count, count);
+  } else next.title = retitle(goal.title, goal.target, target);
+  return next;
+}
+// The same for a goal with all of its sub-goals: the ones to save.
+export const freshStart = (ix, goal, today, target) => family(ix, goal).filter((g) => progressAt(ix, g) < 1 && today >= (g.startDate ?? `${g.year}-01-01`)).map((g) => (g.id === goal.id ? freshGoal(ix, g, today, target) : freshGoal(ix, g, today)));
+
+// ---------- the weekly review ----------
+
+// The Monday of the week a review is for. On a Sunday that is tomorrow.
+export const reviewWeek = (today) => addDays(today, weekday(today) === 0 ? 1 : -((weekday(today) + 6) % 7));
+export const weekOf = (data, monday) => data.settings.find((s) => s.id === `week:${monday}` && !s.deleted) ?? null;
+export const daysLater = (day, n) => addDays(day, n);
+// What happened from one day through another: { updates, days, moved }.
+export function between(ix, goals, from, to) {
+  const list = [...activity(ix, goals, Number(from.slice(0, 4))), ...(from.slice(0, 4) !== to.slice(0, 4) ? activity(ix, goals, Number(to.slice(0, 4))) : [])].filter(([d]) => d >= from && d <= to);
+  const before = addDays(from, -1);
+  return { updates: list.reduce((n, [, l]) => n + l.length, 0), days: list.length,
+    moved: measured(ix, goals).filter((g) => g.kind !== 'limit').map((g) => ({ g, from: progressAt(ix, g, before), to: progressAt(ix, g, to) })).filter((x) => x.to > x.from + 0.0005).sort((a, b) => (b.to - b.from) * weightOf(b.g) - (a.to - a.from) * weightOf(a.g)) };
+}
+
+// ---------- the family page ----------
+
+// What a link to the family page carries: only the goals that were chosen, as they are now. It goes in the part of an address
+// that browsers never send anywhere.
+export function packShare({ title, date, goals }) {
+  const bytes = new TextEncoder().encode(JSON.stringify([1, title, date, goals.map((g) => [g.title, Math.round(g.p * 1000) / 1000, g.where, g.color])]));
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+export function openShare(text) {
+  try {
+    const bytes = Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+    const [version, title, date, goals] = JSON.parse(new TextDecoder().decode(bytes));
+    if (version !== 1 || !/^\d{4}-\d\d-\d\d$/.test(date) || !Array.isArray(goals)) return null;
+    const words = (s, n) => String(s ?? '').slice(0, n);
+    return { title: words(title, 60), date, goals: goals.slice(0, 60).map(([t, p, where, color]) => ({ title: words(t, 120), p: clamp(Number(p) || 0), where: words(where, 80), color: Number.isInteger(color) && color >= 0 && color <= 8 ? color : 0 })) };
+  } catch {
+    return null;
+  }
 }
 // What moved over the last days: [{ g, from, to }], the biggest move first.
 export function movers(ix, list, today, days = 30) {

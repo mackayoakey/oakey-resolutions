@@ -5,6 +5,7 @@ import { app, appOf, categoryName, on, put, save, scope, today } from './store.j
 import { amount, date, grip, h, icon, isWide, num, pct, sortable, toast, withUnit, MONTHS } from './ui.js';
 import { blockDialog } from './gallery.js';
 import { focusTile, hasFocus } from './month.js';
+import { canRestart, freshDialog } from './plan.js';
 import { GROUPS, catchUpDialog, groupOf, updateDialog, waiting } from './update.js';
 import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, lastNote, logButton, paceText, scaleOf, whereText } from './goals.js';
 
@@ -50,8 +51,8 @@ export function tile(b, view = scope()) {
   return { title, body: { year, standing, week, months, catchup, heat, mind, goals: table, categories, recent, orbit: orbitTile }[b.of]?.(view, goals, ix, b) ?? [] };
 }
 
-// Where an even pace would be: a straight line through the year, or through one goal's own dates.
-const evenPace = (ix, goals) => (goals.length === 1 ? core.dueAt(ix, goals[0], today()) : core.elapsed(app.year, today()));
+// Where an even pace would be: through the year, or through one goal's own dates.
+const evenPace = (ix, goals) => (goals.length === 1 ? core.dueAt(ix, goals[0], today()) : core.groupPace(ix, goals, app.year, today()));
 // How the year is going, in one line.
 export function headline(ix, list) {
   const goals = core.measured(ix, list);
@@ -102,9 +103,9 @@ function months(view, _, ix) {
 function catchup(view, goals, ix, b) {
   const list = goals.filter((g) => isBehind(ix, g)).map((g) => ({ g, st: core.standing(ix, g, today()) })).sort((x, y) => (y.st.e - y.st.p) - (x.st.e - x.st.p));
   if (list.length) {
-    return h('ul', { class: 'rows' }, list.slice(0, ['tall', 'large'].includes(b.size) ? 6 : 2).map(({ g }) => h('li', { class: 'between' },
-      h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('span', { class: 'behind' }, paceText(ix, g))), logButton(ix, g))),
-    );
+    return [h('ul', { class: 'rows' }, list.slice(0, ['tall', 'large'].includes(b.size) ? 6 : 2).map(({ g }) => h('li', { class: 'between' },
+      h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title), h('span', { class: 'behind' }, paceText(ix, g))), logButton(ix, g)))),
+      canRestart(ix, goals) && h('div', {}, h('button', { class: 'btn quiet', onclick: () => freshDialog() }, 'Start fresh from today'))];
   }
   const next = goals.filter((g) => core.progressAt(ix, g) < 1).sort((x, y) => core.progressAt(ix, y) - core.progressAt(ix, x)).slice(0, 2);
   return [h('p', {}, today() < `${app.year}-01-01` ? 'Nothing to catch up on. The year has not started.' : 'You are all caught up.'),
