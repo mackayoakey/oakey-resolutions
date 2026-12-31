@@ -1,4 +1,5 @@
 // core.js: the goal logic. No screen code here, so `node --test tests/` can check it.
+import * as scripture from './scripture.js';
 
 export const DATA_VERSION = 1;
 export const FIRST_YEAR = 2027; // The first year with goals. The year menu starts here.
@@ -6,10 +7,10 @@ export const FIRST_YEAR = 2027; // The first year with goals. The year menu star
 // What the goal window offers. A goal is saved as one of these kinds. "regular" is a total whose
 // target comes from a rate: goal.rate = { count: 3, per: 'week' }. A limit can have a rate too.
 export const TYPES = {
-  total: { label: 'Reach a total', hint: 'Like 24 books or 500 miles. Each update adds to it.' },
-  regular: { label: 'Do it regularly', hint: 'Like 3 times a week, or 20 minutes a day.' },
+  total: { label: 'Reach a total', hint: 'Like 24 books or 500 miles. Each update is where you are now.' },
+  regular: { label: 'Do it regularly', hint: 'Like 3 times a week, 20 minutes a day, or 4 times a year.' },
   level: { label: 'Get to a level', hint: 'Like a weight, a score or a time. Each update is where you are now.' },
-  limit: { label: 'Stay under a limit', hint: 'Like eating out for $200 a month at most. Each update uses some of it.' },
+  limit: { label: 'Stay under a limit', hint: 'Like eating out for $200 a month at most. Each update is what you have used so far.' },
   done: { label: 'Finish it', hint: 'Something to complete, all at once or in steps.' },
   // Its items are sub-goals of kind done. They can be chosen later, so there may be fewer of them than the target.
   list: { label: 'Finish a list', hint: 'Like 12 books, chosen as you go. Each one gets its own line to check off.' },
@@ -127,13 +128,19 @@ export function index(data, today = toISO(new Date())) {
   return { today, goals, aside: every.filter((g) => g.aside), untracked: every.filter((g) => !g.aside && !isTracked(g, every)), eased: easing(data), byId, kids: (id) => kids.get(id) ?? [], entries: (id) => entries.get(id) ?? [], known: new Map() };
 }
 
+// The books a goal is about, when it is about scripture. See scripture.js.
+export const scopeIn = (ix, goal) => scripture.scopeOf(goal, ix.byId.get(goal.parentId));
+
 // Where a goal stood at the end of a day, in its own unit. Without a day, where it stands with everything logged.
 export function valueAt(ix, goal, day = '9999') {
   const list = ix.entries(goal.id);
   if (goal.kind === 'total' || goal.kind === 'limit') {
+    // Updates that name a book and chapter say where it stands by themselves.
+    const scope = list.some((e) => e.at) && scopeIn(ix, goal);
+    if (scope) return scripture.chaptersRead(scripture.readSoFar(scope, list.filter((e) => e.date <= day), goal.start ?? 0));
     let sum = goal.start ?? 0;
     for (const e of list) if (e.date <= day) sum += e.value;
-    return sum;
+    return tidy(sum);
   }
   const last = list.findLast((e) => e.date <= day);
   return last ? last.value : goal.kind === 'level' ? goal.start ?? 0 : 0;
@@ -244,6 +251,17 @@ export function readNumber(text, now) {
 // Without the dust that adding decimals leaves behind.
 export const tidy = (n) => Math.round(n * 1e6) / 1e6;
 
+// Where a goal stood right after one of its updates. null when an update is not a step toward a number.
+export function valueAfter(ix, goal, entry) {
+  if (!['total', 'limit'].includes(goal.kind) || rateOf(goal)) return null;
+  let sum = goal.start ?? 0;
+  for (const e of ix.entries(goal.id)) {
+    sum += e.value;
+    if (e.id === entry.id) break;
+  }
+  return tidy(sum);
+}
+
 export const currentValue = (data, goal) => valueAt(index(data), goal);
 export const progress = (data, goal) => progressAt(index(data), goal);
 export const pace = (data, goal, today) => standing(index(data), goal, today).state;
@@ -251,7 +269,11 @@ export const pace = (data, goal, today) => standing(index(data), goal, today).st
 // ---------- goals with a rate, such as 3 times a week ----------
 
 const DAYS = { day: 1, week: 7, month: 365 / 12 };
-export const rateTarget = ({ count, per }, from, to) => Math.max(1, Math.round((count * (dayNumber(to) - dayNumber(from) + 1)) / DAYS[per]));
+// A number of times a year is the goal itself, so it reads and is updated like a total. A shorter rate is counted period by period.
+export const rateOf = (goal) => (goal.rate && goal.rate.per !== 'year' ? goal.rate : null);
+export const rateTarget = ({ count, per }, from, to) => (per === 'year' ? count : Math.max(1, Math.round((count * (dayNumber(to) - dayNumber(from) + 1)) / DAYS[per])));
+// A few things that are counted, such as 5 years, can be named one by one instead: then the goal is a list.
+export const canName = (ix, goal) => isFew(goal) && goal.kind === 'total' && !goal.rate && !goal.source && !goal.parentId && !(goal.start ?? 0) && !ix.kids(goal.id).length && !ix.entries(goal.id).length;
 // What was logged so far in this day, week (from Monday) or month.
 export function thisPeriod(ix, goal, day) {
   const from = goal.rate.per === 'day' ? day : goal.rate.per === 'month' ? `${day.slice(0, 7)}-01` : addDays(day, -((weekday(day) + 6) % 7));
@@ -280,7 +302,7 @@ export function rateNow(ix, goal, day) {
 // whole thing a week. null when it does not apply: a goal with a rate has thisPeriod().
 export function weekNeed(ix, goal, today) {
   const kids = ix.kids(goal.id).length > 0 || goal.kind === 'list';
-  if (goal.rate || (!kids && goal.kind !== 'total')) return null;
+  if (rateOf(goal) || (!kids && goal.kind !== 'total')) return null;
   const at = (day) => (kids ? rollup(ix, goal, day) : { start: goal.start ?? 0, target: goal.target, unit: goal.unit ?? '', now: valueAt(ix, goal, day) });
   const now = at();
   const [from, to] = [goal.startDate ?? `${goal.year}-01-01`, lastDay(goal)];
@@ -470,8 +492,8 @@ export function freshGoal(ix, was, today, target) {
   if (goal.rate) {
     const look = outlook(ix, goal, today);
     const count = Math.max(1, Math.round((goal.rate.count * (target - look.now)) / Math.max(1e-9, look.was * look.weeks)));
-    next.rate = { ...goal.rate, count };
-    next.title = retitle(goal.title, goal.rate.count, count);
+    next.rate = { ...goal.rate, count: goal.rate.per === 'year' ? target : count };
+    next.title = retitle(goal.title, goal.rate.count, next.rate.count);
   } else next.title = retitle(goal.title, goal.target, target);
   return next;
 }
@@ -549,12 +571,16 @@ export function activity(ix, goals, year) {
 export function byMonth(ix, goal, year, today) {
   const level = goal.kind === 'level' && !ix.kids(goal.id).length;
   const list = [...activity(ix, [goal], year).values()].flat();
-  const ends = goal.kind === 'list' && [`${year - 1}-12-31`, ...Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}-31`)].map((d) => rollup(ix, goal, d).now);
+  // What goes past the goal is not counted, so a month never shows more than the goal had left.
+  const start = goal.start ?? 0;
+  const kids = ix.kids(goal.id).length;
+  const at = goal.kind === 'list' || (kids && rollup(ix, goal)) ? (d) => rollup(ix, goal, d).now : !kids && goal.kind === 'total' && goal.target > start ? (d) => Math.min(goal.target, valueAt(ix, goal, d)) : null;
+  const ends = at && [`${year - 1}-12-31`, ...Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}-31`)].map(at);
   return Array.from({ length: 12 }, (_, i) => {
     const month = `${year}-${pad(i + 1)}`;
     if (month > today.slice(0, 7)) return null;
     if (level) return valueAt(ix, goal, `${month}-31`);
-    if (ends) return Math.round((ends[i + 1] - ends[i]) * 10) / 10;
+    if (ends) return Math.round((ends[i + 1] - ends[i]) * 100) / 100;
     return list.filter((x) => x.entry.date.startsWith(month)).reduce((n, x) => n + x.entry.value, 0);
   });
 }
@@ -693,13 +719,13 @@ const KNOWN = [
   [/\bbook of mormon\b/i, 239],
   [/\bbible\b/i, 1189],
 ];
-const SMALL = /^(an?|per|every|each|the|by|in|and|or|of|on|for|to|at|this|before|days|weeks|months)$/i;
+const SMALL = /^(an?|per|every|each|the|by|in|and|or|of|on|for|to|at|this|before|days|weeks|months|years)$/i;
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 export function readGoal(title) {
   let text = ` ${title.toLowerCase().replace(/(\d),(?=\d{3})/g, '$1')} `;
   text = text.replace(/\bonce\b/g, '1 times').replace(/\btwice\b/g, '2 times').replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (w) => WORDS[w]);
-  const rate = /\b(?:every|each|an?|per)\s+(day|week|month|night|morning|evening)\b/.exec(text) ?? /\b(daily|weekly|monthly|nightly)\b/.exec(text);
-  const per = rate && (/^week/.test(rate[1]) ? 'week' : /^month/.test(rate[1]) ? 'month' : 'day');
+  const rate = /\b(?:every|each|an?|per)\s+(day|week|month|year|night|morning|evening)\b/.exec(text) ?? /\b(daily|weekly|monthly|yearly|nightly)\b/.exec(text);
+  const per = rate && (/^week/.test(rate[1]) ? 'week' : /^month/.test(rate[1]) ? 'month' : /^year/.test(rate[1]) ? 'year' : 'day');
   // The number, and what it counts. A year, and names like "5k" or "1st", are not amounts.
   const cash = /([$€£])\s?(\d+(?:\.\d+)?)(k?)\b/.exec(text);
   const plain = [...text.matchAll(/(?<![\w.$€£:/])(\d+(?:\.\d+)?)(?![\d:/.]*[:/\d])(%|\s+[a-z]+(?:\s+(?!this\b|times\b)[a-z]+s\b)?)?(?!\w)/g)].find((m) => !/^20\d\d$/.test(m[1]));

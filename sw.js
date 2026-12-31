@@ -1,11 +1,11 @@
 // Opens the app without a connection. Put the new version in CACHE with every release, and list any new file in SHELL.
 //
 // The whole app is saved in one go, and always opened from that saved copy. So airplane mode and a weak signal work the
-// same as being online, and files from two versions never mix. A new version is fetched in the background, and the
-// page then reloads itself when nothing is being typed.
+// same as being online, and files from two versions never mix. A new version is fetched in the background, and
+// news.js then offers to switch to it.
 const PREFIX = 'resolutions-';
-const CACHE = `${PREFIX}2.3.0`; // the version at the top of versions.js
-const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'versions.js', 'app.js', 'store.js', 'access.js', 'gate.js', 'core.js', 'sources.js', 'github.js', 'ui.js', 'charts.js', 'board.js', 'goals.js', 'update.js', 'month.js', 'plan.js', 'share.js', 'insight.js', 'gallery.js', 'sample.js', 'settings.js', 'celebrate.js', 'family.html', 'family.js',
+const CACHE = `${PREFIX}2.4.0`; // the version at the top of versions.js
+const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'versions.js', 'app.js', 'store.js', 'access.js', 'gate.js', 'core.js', 'scripture.js', 'reading.js', 'news.js', 'sources.js', 'github.js', 'ui.js', 'charts.js', 'board.js', 'goals.js', 'update.js', 'month.js', 'plan.js', 'share.js', 'insight.js', 'gallery.js', 'sample.js', 'settings.js', 'celebrate.js', 'family.html', 'family.js',
   'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const OURS = new Set(SHELL.map((u) => new URL(u, self.registration.scope).pathname));
 

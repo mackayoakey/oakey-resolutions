@@ -9,6 +9,7 @@ import { categoryDialog, goalDialog, goalScreen, goalsScreen } from './goals.js'
 import { categoryEditor, notice, settingsScreen, shortcutsDialog } from './settings.js';
 import { chartsScreen } from './insight.js';
 import { journalScreen, weekDialog } from './month.js';
+import { onNewVersion, whatsNew } from './news.js';
 import { canRestart, freshDialog } from './plan.js';
 import { app, on, readApps, save, scope, sync, today } from './store.js';
 import { $, brand, date, drag, h, icon, isScrolling, isWide, menuButton, menuIsOpen, pct, scroller } from './ui.js';
@@ -102,7 +103,7 @@ function draw() {
   // Space, Page Down and the arrows scroll whatever has the focus.
   if (isWide() && document.activeElement === document.body && !$('dialog').open) $('app').focus({ preventScroll: true });
   $('tip').hidden = true;
-  if (app.data.onboarded) celebrate();
+  if (app.data.onboarded) { celebrate(); whatsNew(); }
 }
 
 // Changes from a sync wait while the person is typing, scrolling, dragging, or in a dialog.
@@ -116,9 +117,6 @@ on.change = (quiet) => {
 const showNotice = () => { for (const el of document.querySelectorAll('[data-notice]')) el.replaceChildren(...[notice()].filter(Boolean)); };
 on.status = (text) => { for (const el of document.querySelectorAll('[data-status]')) el.textContent = text; showNotice(); };
 const catchUp = () => setTimeout(() => { if (waiting && !busy()) draw(); });
-// A new version is used at once when nothing is going on, or else the next time the app comes to the front.
-let newer = false;
-const update = () => { if (newer && !busy() && !document.body.classList.contains('closed')) location.reload(); };
 $('dialog').addEventListener('close', catchUp);
 $('cheer').addEventListener('close', () => { draw(); catchUp(); });
 document.addEventListener('focusout', catchUp);
@@ -146,7 +144,16 @@ let width = innerWidth;
 let resized;
 addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if ((width <= 640) !== (innerWidth <= 640) || (width < 900) !== (innerWidth < 900)) on.change(true); width = innerWidth; }, 200); });
 
-addEventListener('hashchange', () => { draw(); scroller().scrollTo(0, 0); });
+// Leaving a goal's page goes back to the same spot on the page before it. Any other page starts at the top.
+const spots = new Map();
+const spotOf = (url) => new URL(url).hash.replace(/^#\/$/, '');
+history.scrollRestoration = 'manual';
+addEventListener('hashchange', (e) => {
+  const [from, to] = [spotOf(e.oldURL), spotOf(e.newURL)];
+  spots.set(from, scroller().scrollTop);
+  draw();
+  scroller().scrollTo(0, from.startsWith('#/goal/') ? spots.get(to) ?? 0 : 0);
+});
 
 const refresh = async () => {
   await sync();
@@ -158,7 +165,6 @@ const refresh = async () => {
 };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return access.pauseSession();
-  update();
   // The 30 days may have ended, or the date may have changed, while the app was in the background.
   if (access.isOpen()) access.startSession();
   if (state() !== drawn) on.change(true);
@@ -176,7 +182,6 @@ draw();
 refresh();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) {
-  const had = Boolean(navigator.serviceWorker.controller);
+  if (navigator.serviceWorker.controller) onNewVersion(busy);
   navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { newer = had; update(); });
 }

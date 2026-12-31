@@ -57,12 +57,11 @@ const evenPace = (ix, goals) => (goals.length === 1 ? core.dueAt(ix, goals[0], t
 export function headline(ix, list) {
   const goals = core.measured(ix, list);
   const p = core.mean(goals, (g) => core.progressAt(ix, g));
-  const e = evenPace(ix, goals);
+  // Being ahead on one goal never makes up for another that is behind, so this counts goals and not an average.
+  const late = goals.filter((g) => isBehind(ix, g)).length;
   const first = `${app.year}-01-01`;
-  const points = Math.round((p - e) * 100);
   const words = today() < first ? `${app.year} starts in ${core.daysBetween(today(), first)} ${core.daysBetween(today(), first) === 1 ? 'day' : 'days'}`
-    : today() > `${app.year}-12-31` ? `of your ${app.year} goals finished` : points > 0 ? `${points} ${points === 1 ? 'point' : 'points'} ahead of an even pace on ${date(today())}`
-    : points < 0 && !goals.some((g) => isBehind(ix, g)) ? 'and every goal is on track' : points < -2 ? `${-points} points to catch up by ${date(`${app.year}-12-31`)}` : `Right on pace on ${date(today())}`;
+    : today() > `${app.year}-12-31` ? `of your ${app.year} goals finished` : late ? `${late} of ${goals.length} ${goals.length === 1 ? 'goal' : 'goals'} to catch up by ${date(`${app.year}-12-31`)}` : 'and every goal is on track';
   return { p, words };
 }
 
@@ -168,7 +167,7 @@ const latest = (ix, goals, n) => [...core.activity(ix, goals, app.year)].filter(
   .sort((a, b) => b.day.localeCompare(a.day) || b.entry.createdAt - a.entry.createdAt).slice(0, n);
 function recent({ every: goals }, _, ix, b) {
   const list = latest(ix, goals, b.size === 'small' || b.size === 'wide' ? 3 : 7);
-  return list.length ? h('ul', { class: 'rows latest' }, list.map((x) => h('li', {}, h('span', { class: 'muted' }, date(x.day)), h('span', {}, x.goal.title), h('strong', {}, entryText(x.goal, x.entry))))) : nothing('Nothing logged yet.');
+  return list.length ? h('ul', { class: 'rows latest' }, list.map((x) => h('li', {}, h('span', { class: 'muted' }, date(x.day)), h('span', {}, x.goal.title), h('strong', {}, entryText(ix, x.goal, x.entry))))) : nothing('Nothing logged yet.');
 }
 
 const orbitTile = (view) => (view.goals.length ? h('div', { class: 'orbitbox' }, charts.orbit(orbitItems(view), null, () => (location.hash = '#/orbit'))) : nothing('No goals yet.'));

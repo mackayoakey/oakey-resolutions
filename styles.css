@@ -842,3 +842,41 @@ input[type=range] { width: 100%; min-height: 44px; padding: 0; border: 0; backgr
 .trackopt { padding: 8px 0; }
 .trackopt > span { flex: 1; }
 .asides .row { margin-top: 6px; }
+
+/* ---- a goal's own page ---- */
+.goalpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 760px; }
+.goalpage .foldcard { margin-top: 0; }
+.goalpage .hero h1 { margin-top: -10px; }
+.goalpage .hero .huge { margin: 4px 0; }
+.goalpage .hero > .strip { border-top: 1px solid var(--line); padding-top: 12px; }
+.goalpage .hero .actions .btn { min-width: 160px; }
+.goalpage .take { padding-top: 6px; }
+/* ---- a line to name the next thing on a list ---- */
+.rows > .slot { padding: 6px 0; }
+.slot input { width: 100%; border: 1px dashed var(--line); background: none; }
+.slot input:focus { border-style: solid; }
+/* ---- sizes ---- */
+.sizelist h3 { margin: 18px 0 4px; }
+.sizerow { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; border-top: 1px solid var(--line); }
+.sizerow > span { flex: 1; min-width: 0; font-weight: 600; }
+.sizerow .choice { flex: none; flex-wrap: nowrap; gap: 0; padding: 3px; border-radius: 10px; background: var(--soft); }
+.sizerow .choice span { min-height: 38px; min-width: 42px; justify-content: center; padding: 6px 8px; background: none; }
+.sizerow .choice :checked + span { background: var(--ink); }
+/* ---- a book and a chapter ---- */
+.place { display: grid; gap: 14px; }
+.place .sum { margin: 0; }
+.upplace { padding: 4px 0 16px; max-width: 460px; }
+.upplace form { display: grid; gap: 12px; }
+.moreopts .opts > :last-child { border-bottom: 0; }
+/* ---- a new version ---- */
+.news .dotted { display: grid; gap: 8px; padding-bottom: 8px; }
+.news .earlier h3 { margin: 12px 0 0; }
+.news > .actions { margin-top: 14px; }
+#newversion { position: fixed; z-index: 21; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 20px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgb(0 0 0 / .18); font-size: 15px; }
+#newversion .btn { white-space: nowrap; }
+@media (max-width: 640px) {
+  .sizerow .choice span { min-width: 38px; }
+  #newversion { width: calc(100vw - 20px); padding-left: 12px; }
+  #newversion > span { flex: 1; }
+  #newversion .btn { padding: 0 12px; }
+}

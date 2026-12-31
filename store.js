@@ -4,7 +4,7 @@ import * as sources from './sources.js';
 import { canRead, readData, readOther, writeData } from './github.js';
 
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
-export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open', synced: 'resolutions.synced' };
+export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open', synced: 'resolutions.synced', version: 'resolutions.version' };
 
 export const load = (key) => {
   try {
