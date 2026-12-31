@@ -3,7 +3,8 @@ import * as core from './core.js';
 import * as charts from './charts.js';
 import { app, appOf, categoryName, put, save, today } from './store.js';
 import { $, amount, choice, closeDialog, date, h, icon, pct, showDialog, withUnit } from './ui.js';
-import { addEntry, checkInFields, isBehind, logFields, paceText, readLog, tally, toggleDone, weekText, whereText } from './goals.js';
+import { addEntry, checkInFields, isBehind, paceText, saveUpdate, tally, toggleDone, updateFields, weekText, whereText } from './goals.js';
+import { placeFields, placeText, readerOf, savePlace } from './reading.js';
 
 // Every goal is in one of these. The board counts them, and this window can show just one of them.
 export const GROUPS = { ok: 'On track', behind: 'Behind', done: 'Finished', soon: 'Not started yet', mind: 'Kept in mind' };
@@ -30,10 +31,37 @@ function sheet(day, changed = () => {}) {
     else done();
   }
   function undo(goal) {
-    const { entry, before } = saved.get(goal.id);
-    put('entries', before ?? { ...entry, deleted: true });
+    const { entry, before, back } = saved.get(goal.id);
+    if (back) back();
+    else put('entries', before ?? { ...entry, deleted: true });
     saved.delete(goal.id);
     done();
+  }
+
+  // A scripture goal opens the choice of book and chapter right under its row.
+  function placeControl(goal) {
+    const label = h('span', {});
+    const under = h('div', { class: 'upplace', hidden: true });
+    const button = h('button', { type: 'button', class: 'btn upmore', 'aria-expanded': 'false', 'aria-label': `Choose where you are in ${goal.title}`, onclick: () => toggle(under.hidden) }, label, icon('down', 16));
+    const toggle = (open) => {
+      under.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      const error = h('p', { class: 'error', role: 'alert' });
+      const form = h('form', { onsubmit: (e) => {
+        e.preventDefault();
+        const made = savePlace(goal, new FormData(form), day());
+        if (typeof made === 'string') return void (error.textContent = made);
+        const last = saved.get(goal.id);
+        saved.set(goal.id, { entry: made.entry, text: made.text, back: () => { made.undo(); last?.back(); } });
+        toggle(false);
+        button.focus();
+        done();
+      } }, placeFields(goal), error, h('button', { class: 'btn primary' }, 'Save'));
+      form.querySelector('[name=date]').closest('.pair').remove(); // The window has a date of its own, and a note after saving.
+      under.replaceChildren(form);
+    };
+    return { el: button, under, update: (ix) => { label.textContent = placeText(ix, goal) || 'Choose where you are'; } };
   }
 
   // The part of a row that is changed: a number, a box to tick, or how it is going.
@@ -72,16 +100,17 @@ function sheet(day, changed = () => {}) {
     } };
   }
 
-  const said = (goal, { entry }) => (goal.kind === 'mind' ? core.FEELINGS[entry.value] : goal.kind === 'done' ? (entry.value ? 'Done' : 'Not done') : goal.kind === 'level' ? withUnit(entry.value, goal.unit) : `${entry.value < 0 ? '−' : '+'}${amount(Math.abs(entry.value), goal.unit)}`);
+  const said = (goal, { entry, text }) => (text ? text : goal.kind === 'mind' ? core.FEELINGS[entry.value] : goal.kind === 'done' ? (entry.value ? 'Done' : 'Not done') : goal.kind === 'level' ? withUnit(entry.value, goal.unit) : `Now ${amount(tally(core.index(app.data), goal, day()).now, goal.unit)}`);
 
   function row(ix, goal) {
     const kids = ix.kids(goal.id);
-    const nests = kids.length > 0 || goal.kind === 'list';
+    const reads = !goal.source && readerOf(ix, goal);
+    const nests = !reads && (kids.length > 0 || goal.kind === 'list');
     const from = goal.source && !nests ? appOf(goal) : goal.follows && ix.byId.has(goal.follows) ? 'Another goal' : null;
     const pace = h('small');
     const bar = h('div', { class: 'upbar' });
     const state = h('div', { class: 'upstate' });
-    const act = from ? { el: h('small', { class: 'upfrom' }), update: (x) => { act.el.textContent = `${whereText(x, goal)}. From ${from}`; } } : nests ? null : control(goal);
+    const act = from ? { el: h('small', { class: 'upfrom' }), update: (x) => { act.el.textContent = `${whereText(x, goal)}. From ${from}`; } } : nests ? null : reads ? placeControl(goal) : control(goal);
     const under = nests && h('ul', { class: 'upkids', hidden: !opened.has(goal.id) }, kids.length ? kids.map((k) => row(ix, k)) : h('li', { class: 'muted' }, 'Nothing on this list yet. Add to it from the Goals tab.'));
     const more = nests && h('button', { type: 'button', class: 'btn upmore', 'aria-expanded': String(opened.has(goal.id)), 'aria-label': `Open ${goal.title}`, onclick: () => {
       const open = under.hidden;
@@ -90,7 +119,7 @@ function sheet(day, changed = () => {}) {
       more.setAttribute('aria-expanded', String(open));
     } }, h('span', {}), icon('down', 16));
     const note = h('div', { class: 'upnote', hidden: true });
-    const li = h('li', { 'data-goal': goal.id, class: nests ? 'nests' : null }, h('div', { class: 'uprow' }, h('div', { class: 'upname' }, h('strong', {}, goal.title), pace), bar, act?.el ?? more, state), note, under);
+    const li = h('li', { 'data-goal': goal.id, class: nests ? 'nests' : null }, h('div', { class: 'uprow' }, h('div', { class: 'upname' }, h('strong', {}, goal.title), pace), bar, act?.el ?? more, state), note, act?.under, under);
     let told = null;
     parts.set(goal.id, (x) => {
       const mind = core.isMind(x, goal);
@@ -132,12 +161,14 @@ function form(goal, saved) {
   return h('form', { class: 'upform', onsubmit: (e) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const value = mind ? Number(f.get('value')) : readLog(goal, f);
-    if (mind && !value) return void (error.textContent = 'Choose how it has been going.');
-    if (value == null) return void (error.textContent = 'Change the number first.');
-    const text = mind ? core.FEELINGS[value] : goal.kind === 'level' ? withUnit(value, goal.unit) : `${value < 0 ? '−' : '+'}${amount(Math.abs(value), goal.unit)}`;
-    saved(goal, text, addEntry(goal, value, f.get('date'), f.get('note').trim()));
-  } }, mind ? checkInFields(goal) : logFields(goal), error, h('button', { class: 'btn primary big' }, mind ? 'Save check-in' : 'Save progress'));
+    if (!mind) {
+      const made = saveUpdate(goal, f);
+      return typeof made === 'string' ? void (error.textContent = made) : saved(goal, made.text, made.undo);
+    }
+    const value = Number(f.get('value'));
+    if (!value) return void (error.textContent = 'Choose how it has been going.');
+    saved(goal, core.FEELINGS[value], addEntry(goal, value, f.get('date'), f.get('note').trim()));
+  } }, mind ? checkInFields(goal) : updateFields(goal), error, h('button', { class: 'btn primary big' }, mind ? 'Save check-in' : 'Save'));
 }
 
 // The whole year's goals, a panel of its own color for each category. Everything is saved as soon as it is changed.
@@ -236,8 +267,7 @@ export function catchUpDialog() {
   };
 
   function step(ix, goal) {
-    const kids = ix.kids(goal.id);
-    const nests = kids.length > 0 || goal.kind === 'list';
+    const nests = !readerOf(ix, goal) && (ix.kids(goal.id).length > 0 || goal.kind === 'list');
     const plain = goal.kind === 'done' && !nests;
     const skip = h('button', { type: 'button', class: 'btn big', onclick: () => { last = null; seen(goal); go(at + 1); } }, plain ? 'Not yet' : 'Nothing new');
     return [h('div', { class: 'stephead' }, h('small', {}, categoryName(goal.categoryId)), h('h3', {}, goal.title), h('p', { class: isBehind(ix, goal) ? 'behind' : 'muted' }, core.isMind(ix, goal) || plain ? paceText(ix, goal) : `${whereText(ix, goal)}. ${paceText(ix, goal)}`), weekText(ix, goal) && h('p', { class: 'muted' }, weekText(ix, goal))),

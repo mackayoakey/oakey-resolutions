@@ -164,21 +164,48 @@ function track(ix, list) {
 export function trackOne(ix, goal, on) {
   toast(`${on ? 'Tracked again' : 'Not tracked'}: ${goal.title}`, track(ix, [[goal, on]]));
 }
+// These goals by main category: [[name, goals]].
+function byCategory(goals) {
+  const cats = core.categories(app.data);
+  const mainOf = (g) => { const c = cats.find((x) => x.id === g.categoryId); return c ? c.parentId ?? c.id : null; };
+  const order = new Map(cats.map((c, i) => [c.id, i]));
+  const sorted = [...goals].sort((a, b) => (order.get(a.categoryId) ?? 999) - (order.get(b.categoryId) ?? 999) || (a.order ?? 0) - (b.order ?? 0));
+  return [...cats.filter((c) => !c.parentId).map((c) => [c.name, sorted.filter((g) => mainOf(g) === c.id)]), ['No category', sorted.filter((g) => !mainOf(g))]].filter(([, l]) => l.length);
+}
+// The size of every goal in one list. Nothing is saved until the end, so a wrong press costs nothing.
+export function sizesDialog() {
+  const { ix, all } = scope();
+  const goals = core.measured(ix, app.category ? all : ix.goals.filter((g) => g.year === app.year && !g.parentId));
+  const list = Object.entries(core.SIZES).map(([k, v]) => [k, v.label]);
+  const total = h('strong', { role: 'status' });
+  const now = new Map(goals.map((g) => [g.id, g.size ?? 'm']));
+  const tell = () => { total.textContent = list.map(([k, name]) => `${[...now.values()].filter((v) => v === k).length} ${name}`).join(', '); };
+  formDialog('Set sizes', null, [
+    h('p', { class: 'muted' }, 'A bigger goal counts for more in every percentage. S counts half, M once, L twice and XL three times.'),
+    byCategory(goals).map(([name, l]) => h('section', { class: 'sizelist', 'aria-label': name }, h('h3', {}, name), l.map((g) => { const c = choice(`size:${g.id}`, list, now.get(g.id), (v) => { now.set(g.id, v); tell(); }); c.setAttribute('aria-label', `Size of ${g.title}`); return h('div', { class: 'sizerow' }, h('span', {}, g.title), c); })))], {
+    extra: total,
+    onsave: () => {
+      const before = goals.filter((g) => (g.size ?? 'm') !== now.get(g.id));
+      if (!before.length) return;
+      for (const g of before) put('goals', { ...g, size: now.get(g.id) === 'm' ? null : now.get(g.id) });
+      save();
+      toast(`${before.length} ${before.length === 1 ? 'size' : 'sizes'} changed`, () => { for (const g of before) put('goals', g); save(); });
+    },
+  });
+  tell();
+}
+
 // Every goal of the year in one list, to switch many at once.
 export function trackDialog() {
   const ix = core.index(app.data);
   const every = core.alive(app.data.goals).filter((g) => g.year === app.year && !g.parentId && !g.aside).map((g) => ix.byId.get(g.id));
-  const cats = core.categories(app.data);
-  const mainOf = (g) => { const c = cats.find((x) => x.id === g.categoryId); return c ? c.parentId ?? c.id : null; };
-  const order = new Map(cats.map((c, i) => [c.id, i]));
-  const sorted = [...every].sort((a, b) => (order.get(a.categoryId) ?? 999) - (order.get(b.categoryId) ?? 999) || (a.order ?? 0) - (b.order ?? 0));
   const total = h('strong', { role: 'status' });
   const boxes = [];
   const draw = () => {
     total.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} tracked`;
     for (const s of sections) s.sync();
   };
-  const sections = [...cats.filter((c) => !c.parentId).map((c) => [c.name, sorted.filter((g) => mainOf(g) === c.id)]), ['No category', sorted.filter((g) => !mainOf(g))]].filter(([, l]) => l.length).map(([name, list]) => {
+  const sections = byCategory(every).map(([name, list]) => {
     const mine = list.map((g) => h('input', { type: 'checkbox', name: 'goal', value: g.id, checked: !ix.untracked.includes(g), onchange: () => draw() }));
     boxes.push(...mine);
     const all = h('button', { type: 'button', class: 'btn quiet', onclick: () => { const on = mine.some((b) => !b.checked); for (const b of mine) b.checked = on; draw(); } });
@@ -206,15 +233,17 @@ export function untrackedList(ix) {
 
 // ---------- what would it take? ----------
 
-// A slider for how much a week, and where that ends up. It only tries things out: nothing is saved.
-export function takeCard(ix, goal) {
+// A slider for how much a week, and where that ends up. It only tries things out: nothing is saved. Gives { notes, body }: a word
+// about its pace when there is one, and the slider when there is something left to do.
+export function takes(ix, goal) {
   const look = core.outlook(ix, goal, today());
   const started = today() >= (goal.startDate ?? `${goal.year}-01-01`);
-  if (ix.untracked.includes(goal)) return null;
+  if (ix.untracked.includes(goal)) return { notes: [] };
   const late = !goal.aside && canRestart(ix, [goal]);
   const back = goal.restart && h('div', { class: 'between strip' }, h('p', { class: 'muted' }, `Its pace starts from ${date(goal.restart.date)}.`), h('button', { class: 'btn quiet', onclick: () => { const undo = change(ix, core.family(ix, goal).filter((g) => g.restart).map((g) => ({ ...g, restart: null }))); save(); toast('Back to the first pace', undo); } }, 'Use the first pace'));
   const again = late && h('div', { class: 'between strip' }, h('p', {}, h('strong', {}, 'Fell off for a while? '), h('span', { class: 'muted' }, 'Spread what is left over the rest of the year.')), h('button', { class: 'btn', onclick: () => freshDialog(goal) }, 'Recalculate'));
-  if (!look || !(look.need && look.weeks > 0.1)) return (again || back) && h('section', { class: 'card' }, h('h2', {}, 'Pace'), again, back);
+  const notes = [again, back].filter(Boolean);
+  if (!look || !(look.need && look.weeks > 0.1)) return { notes };
   const need = Math.abs(look.need);
   const sofar = look.sofar && look.sofar * Math.sign(look.left) > 0 ? Math.abs(look.sofar) : 0;
   // In the goal's own words: a week, or a month for something slower.
@@ -249,7 +278,6 @@ export function takeCard(ix, goal) {
   const fit = (weekly, up) => (up ? Math.ceil((weekly * per.k) / step - 0.02) : Math.round((weekly * per.k) / step)) * step;
   slider.value = fit(need, true);
   show();
-  return h('section', { class: 'card take' }, h('h2', {}, 'What would it take?'),
-    h('p', { class: 'figure' }, big, rest), slider,
-    h('div', { class: 'row' }, jump('To finish on time', fit(need, true)), sofar > 0 && jump('Your pace so far', fit(sofar))), words, plot, again, back);
+  return { notes, body: h('div', { class: 'take' }, h('p', { class: 'figure' }, big, rest), slider,
+    h('div', { class: 'row' }, jump('To finish on time', fit(need, true)), sofar > 0 && jump('Your pace so far', fit(sofar))), words, plot) };
 }

@@ -147,7 +147,7 @@ function generalPage() {
         setting('Offline', ready),
         setting('Backup', 'Restoring adds what is missing here, and changes nothing else.', h('button', { class: 'btn', onclick: downloadBackup }, 'Download'),
           h('label', { class: 'btn filebtn' }, 'Restore', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Restore backup', onchange: (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; } }))),
-        setting(`Version ${VERSION}`, 'New versions install themselves.', h('button', { class: 'btn', onclick: versionHistory }, 'History'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check now'))),
+        setting(`Version ${VERSION}`, 'The app tells you when there is a new one.', h('button', { class: 'btn', onclick: versionHistory }, 'History'), h('button', { class: 'btn', onclick: checkForUpdate }, 'Check now'))),
       h('section', { class: 'card keyscard' }, h('h2', {}, 'Keyboard shortcuts'), shortcuts())),
     h('div', {}, h('section', { class: 'card' }, h('h2', {}, 'Seasons'), h('p', { class: 'muted' }, 'Vacations and busy stretches, when your goals ask for less. The other weeks take it on.'), seasonsList()), card('Categories', categoryEditor())));
 }

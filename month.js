@@ -139,8 +139,8 @@ export function recapButtons() {
 
 // ---------- the journal ----------
 
-const entries = (list) => h('ul', { class: 'rows journal' }, list.map(({ goal, entry, week }) => (week ? h('li', {}, h('span', { class: 'muted' }, date(week.on)), h('div', {}, h('strong', {}, 'The week'), h('p', { class: 'prewrap' }, week.note))) : h('li', {}, h('span', { class: 'muted' }, date(entry.date)),
-  h('div', {}, h('a', { href: `#/goal/${goal.id}`, onclick: closeDialog }, h('strong', {}, goal.title), h('small', {}, entryText(goal, entry))), entry.note && h('p', { class: 'prewrap' }, entry.note)),
+const entries = (list, ix = core.index(app.data)) => h('ul', { class: 'rows journal' }, list.map(({ goal, entry, week }) => (week ? h('li', {}, h('span', { class: 'muted' }, date(week.on)), h('div', {}, h('strong', {}, 'The week'), h('p', { class: 'prewrap' }, week.note))) : h('li', {}, h('span', { class: 'muted' }, date(entry.date)),
+  h('div', {}, h('a', { href: `#/goal/${goal.id}`, onclick: closeDialog }, h('strong', {}, goal.title), h('small', {}, entryText(ix, goal, entry))), entry.note && h('p', { class: 'prewrap' }, entry.note)),
   !entry.feed && h('button', { class: 'btn quiet', 'aria-label': `Edit the ${date(entry.date)} update of ${goal.title}`, onclick: () => editEntry(goal, entry) }, 'Edit')))));
 
 export function journalScreen() {

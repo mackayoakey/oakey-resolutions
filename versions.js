@@ -1,6 +1,17 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.4.0', date: '2026-12-31', changes: [
+    'Book of Mormon and New Testament goals are updated by place: pick the book, the chapter, and a verse if you like. The app counts the chapters',
+    'This window: it shows what is new after each update. If a new version arrives while you are in the app, you choose to update now or later',
+    'Set sizes, on the Goals tab: every goal in one list with S, M, L and XL beside it',
+    'A shorter goal page: where you stand and one Update button. The slider, the chart and the history open when you want them, and the rest is under the three dots',
+    'Lists have an empty line for each year, book or visit that still needs a name. Type it right there',
+    'Goals can be a number of times a year',
+    'Every update is where you stand now, and the history shows that too, instead of what was added',
+    'Finishing past a goal or being ahead on one never makes up for another that is behind',
+    'Coming back from a goal returns you to the same spot on the Goals tab',
+  ] },
   { version: '2.3.0', date: '2026-12-31', changes: [
     'Logging is one number: change where you are now, and save. There is no separate box for adding any more. A goal such as 3 times a week shows this week’s count',
     'The + and − buttons change it by 1 on every goal',
