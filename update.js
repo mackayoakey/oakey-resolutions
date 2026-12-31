@@ -3,7 +3,7 @@ import * as core from './core.js';
 import * as charts from './charts.js';
 import { app, appOf, categoryName, put, save, today } from './store.js';
 import { $, amount, choice, closeDialog, date, h, icon, pct, showDialog, withUnit } from './ui.js';
-import { addEntry, checkInFields, isBehind, logFields, paceText, tally, toggleDone, weekText, whereText } from './goals.js';
+import { addEntry, checkInFields, isBehind, logFields, paceText, readLog, tally, toggleDone, weekText, whereText } from './goals.js';
 
 // Every goal is in one of these. The board counts them, and this window can show just one of them.
 export const GROUPS = { ok: 'On track', behind: 'Behind', done: 'Finished', soon: 'Not started yet', mind: 'Kept in mind' };
@@ -132,9 +132,9 @@ function form(goal, saved) {
   return h('form', { class: 'upform', onsubmit: (e) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const value = Number(f.get('value'));
+    const value = mind ? Number(f.get('value')) : readLog(goal, f);
     if (mind && !value) return void (error.textContent = 'Choose how it has been going.');
-    if (goal.kind !== 'level' && !value) return void (error.textContent = 'Enter an amount.');
+    if (value == null) return void (error.textContent = 'Change the number first.');
     const text = mind ? core.FEELINGS[value] : goal.kind === 'level' ? withUnit(value, goal.unit) : `${value < 0 ? '−' : '+'}${amount(Math.abs(value), goal.unit)}`;
     saved(goal, text, addEntry(goal, value, f.get('date'), f.get('note').trim()));
   } }, mind ? checkInFields(goal) : logFields(goal), error, h('button', { class: 'btn primary big' }, mind ? 'Save check-in' : 'Save progress'));
@@ -200,7 +200,7 @@ export function updateDialog(group = 'all') {
     h('div', { class: 'uptools' }, search, h('label', { class: 'upday' }, h('span', {}, 'For'), when), left > 0 && h('button', { type: 'button', class: 'btn guided', onclick: catchUpDialog }, `One at a time (${left})`)),
     chips, today() < `${app.year}-01-01` && h('p', { class: 'muted uphint' }, `${app.year} has not started. What you enter now already counts toward it.`), list)));
   $('dialog').classList.add('wide', 'updating');
-  $('dialog').querySelector('.dhead > div').append(h('p', { class: 'muted' }, 'Change any number. Type +5 to add 5. It saves by itself.'));
+  $('dialog').querySelector('.dhead > div').append(h('p', { class: 'muted' }, 'Change any number. It saves by itself.'));
   draw();
   // On a phone this would open the keyboard over the list.
   if (matchMedia('(hover: hover)').matches) search.focus();

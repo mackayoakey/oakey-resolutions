@@ -1,6 +1,10 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.3.0', date: '2026-12-31', changes: [
+    'Logging is one number: change where you are now, and save. There is no separate box for adding any more. A goal such as 3 times a week shows this week’s count',
+    'The + and − buttons change it by 1 on every goal',
+  ] },
   { version: '2.2.0', date: '2026-12-30', changes: [
     'Goals you do not track: a switch on every goal keeps it out of the board, Orbit, Charts, Update and Catch up. It waits under Not tracked, at the bottom of Goals, with its history',
     'On the Goals tab, one press on the crossed-out eye stops tracking a goal. A category with nothing tracked in it can be deleted right there, and its goals stay under Not tracked',
