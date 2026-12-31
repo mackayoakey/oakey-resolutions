@@ -32,6 +32,9 @@ const ICONS = {
   down: 'M6 9l5 5 5-5',
   more: 'M4.5 11h.01M11 11h.01M17.5 11h.01',
   next: 'M9 5l6 6-6 6',
+  search: 'M9.5 16a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM14.3 14.3L19 19',
+  filter: 'M3 6h16M6 11h10M9 16h4',
+  sort: 'M7 4v14M3.5 14.5L7 18l3.5-3.5M15 18V4M11.5 7.5L15 4l3.5 3.5',
   hide: 'M2.5 11S5.5 5.5 11 5.5 19.5 11 19.5 11 16.5 16.5 11 16.5 2.5 11 2.5 11zM4.5 17.5l13-13',
 };
 export const icon = (name, size = 22) => s('svg', { 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 22 22', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s('path', { d: ICONS[name] }));
@@ -142,12 +145,12 @@ export function menuButton({ label, cls, content, items }) {
 // ---------- short messages at the bottom ----------
 
 let toastTimer;
-export function toast(text, undo) {
+export function toast(text, undo, ms = undo ? 8000 : 4000) {
   const el = $('toast');
   el.replaceChildren(h('span', {}, text), undo ? h('button', { onclick: () => { el.hidden = true; undo(); } }, 'Undo') : '');
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), undo ? 8000 : 4000);
+  toastTimer = setTimeout(() => (el.hidden = true), ms);
 }
 
 // ---------- chart labels: anything with data-tip shows it on hover, focus or tap ----------

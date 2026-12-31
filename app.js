@@ -1,6 +1,7 @@
 // app.js: puts the screens together. The goal logic is in core.js, and saving and syncing in store.js.
 import * as access from './access.js';
 import { autoButton, boardScreen, headline, orbitScreen } from './board.js';
+import { categoryRow } from './categories.js';
 import { celebrate } from './celebrate.js';
 import * as core from './core.js';
 import { blockDialog } from './gallery.js';
@@ -65,13 +66,13 @@ function page() {
     filter && menu && [h('h2', {}, 'Categories'), menu],
     h('p', { class: 'muted syncline', 'data-status': true }, app.status));
   const screens = { board: boardScreen, goals: goalsScreen, charts: chartsScreen, orbit: () => orbitScreen(draw), settings: () => settingsScreen(more) };
-  return [side, h('main', {},
+  return [side, h('main', { class: `at-${tab}` },
     !goal && !journal && h('header', { class: 'top' }, h('h1', {}, title), !settings && [yearPicker(),
       tab === 'goals' && h('button', { class: 'btn white addblock', onclick: () => categoryDialog() }, 'New category'),
       h('button', { class: 'btn white newgoal', 'aria-label': 'New goal', title: 'New goal (N)', onclick: () => goalDialog() }, icon('plus', 18), h('span', {}, 'New goal')),
       scope().all.length > 0 && h('button', { class: 'btn primary', 'aria-label': 'Update goals', title: 'Update goals (U)', onclick: () => updateDialog() }, 'Update')]),
     h('div', { 'data-notice': true }),
-    filter && filters('chips phone'),
+    filter && tab !== 'orbit' && categoryRow(tab === 'board'),
     goal ? goalScreen(goal) : journal ? journalScreen() : screens[tab](),
     tab === 'goals' && !goal && h('button', { class: 'addmore', onclick: () => categoryDialog() }, 'New category'),
     board && !app.category && h('div', { class: 'row under' }, h('button', { class: 'btn quiet', onclick: () => blockDialog() }, 'Add a block'), autoButton()))];
@@ -86,6 +87,7 @@ function draw() {
   const label = from?.getAttribute('aria-label');
   const closed = gate(asked, draw);
   const body = closed ? [closed] : app.data.onboarded ? page() : [onboarding()];
+  document.body.classList.toggle('still', !closed && place().tab === 'orbit');
   document.body.classList.toggle('closed', Boolean(closed) || !app.data.onboarded);
   $('app').replaceChildren(...body.flat(3).filter(Boolean));
   waiting = false;

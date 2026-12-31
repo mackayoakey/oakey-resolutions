@@ -356,6 +356,13 @@ export function standing(ix, goal, today, upTo) {
   return { p, e, state, gap, ahead: p > e, ended: passed >= 1 };
 }
 
+// The fewest first letters that tell these names apart: "S" for Spiritual, but "Fa" and "Fit" when there are more with an F.
+export const shortNames = (names) => names.map((name, i) => {
+  let n = 1;
+  while (n < Math.min(4, name.length) && names.some((other, k) => k !== i && other.slice(0, n).toLowerCase() === name.slice(0, n).toLowerCase())) n++;
+  return name.slice(0, n);
+});
+
 // ---------- charts ----------
 
 const addDays = (iso, n) => new Date((dayNumber(iso) + n) * 86400000).toISOString().slice(0, 10);

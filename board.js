@@ -3,6 +3,7 @@ import * as core from './core.js';
 import * as charts from './charts.js';
 import { app, appOf, categoryName, on, put, save, scope, today } from './store.js';
 import { amount, date, grip, h, icon, isWide, num, pct, sortable, toast, withUnit, MONTHS } from './ui.js';
+import { categoryDialog, summed as sums } from './categories.js';
 import { blockDialog } from './gallery.js';
 import { focusTile, hasFocus } from './month.js';
 import { canRestart, freshDialog } from './plan.js';
@@ -10,7 +11,7 @@ import { GROUPS, catchUpDialog, groupOf, updateDialog, waiting } from './update.
 import { dayDialog, emptyYear, entryText, goalDialog, goalsScreen, isBehind, lastNote, logButton, paceText, scaleOf, whereText } from './goals.js';
 
 export const SIZES = { small: 'Small', wide: 'Wide', tall: 'Tall', large: 'Large', full: 'Full width' };
-export const GENERAL = { focus: 'Focus for the month', year: 'The year so far', standing: 'Are your goals on track?', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
+export const GENERAL = { focus: 'Focus', year: 'The year so far', standing: 'Are your goals on track?', week: 'The last 7 days', categories: 'Categories', heat: 'Daily heatmap', months: 'Progress each month', catchup: 'Catch up on these', mind: 'Keep in mind', goals: 'All goals', recent: 'Latest updates', orbit: 'Orbit' };
 const GENERAL_SIZE = { focus: 'full', year: 'large', standing: 'wide', week: 'wide', categories: 'full', heat: 'full', months: 'wide', catchup: 'wide', mind: 'wide', goals: 'full', recent: 'wide', orbit: 'large' };
 export const GOAL_CHARTS = { auto: 'Best fit', number: 'Number', gauge: 'Gauge', scale: 'Ruler', line: 'Line', months: 'Months', heat: 'Heatmap', dots: 'Dots', parts: 'Sub-goals', recent: 'Updates' };
 export const CATEGORY_CHARTS = { goals: 'Its goals', line: 'Line', heat: 'Heatmap', number: 'Number' };
@@ -70,7 +71,7 @@ function year(view, goals, ix) {
   return [h('div', { class: 'headline' }, h('strong', {}, pct(p)), h('span', {}, words)), charts.line(ix, goals, app.year)];
 }
 
-// One square for each goal, colored by how it is doing. A square opens its goal, and a name below opens all of those goals.
+// One square for each goal, colored by how it is doing. The names below say what the colors are, and open those goals.
 const SAY = { behind: 'behind', ok: 'on track', done: 'finished' };
 function standing(view, _, ix) {
   const groups = Object.entries(GROUPS).map(([id, name]) => ({ id, name, list: view.every.filter((g) => groupOf(ix, g) === id) })).filter((x) => x.list.length);
@@ -79,8 +80,31 @@ function standing(view, _, ix) {
   const soon = n.soon ?? 0;
   const top = running ? [`${(n.ok ?? 0) + (n.done ?? 0)} of ${running}`, `${running === 1 ? 'goal is' : 'goals are'} on track${n.done ? ' or finished' : ''}`] : soon ? [soon, `${soon === 1 ? 'goal is' : 'goals are'} ready to start${today() < `${app.year}-01-01` ? ' on Jan 1' : ''}`] : [n.mind ?? 0, 'kept in mind, without a number'];
   return [h('p', { class: 'figure' }, h('strong', {}, top[0]), h('span', { class: 'muted' }, top[1])),
-    h('div', { class: 'waffle fill' }, groups.flatMap((x) => x.list.map((g) => h('a', { class: x.id, href: `#/goal/${g.id}`, tabindex: -1, 'aria-label': `${g.title}: ${SAY[x.id] ?? x.name.toLowerCase()}`, 'data-tip': `${g.title}: ${x.id === 'soon' || x.id === 'mind' ? x.name.toLowerCase() : paceText(ix, g)}` })))),
-    h('div', { class: 'counts' }, groups.map((x) => h('button', { onclick: () => updateDialog(x.id), 'aria-label': `${x.name}: ${x.list.length}` }, h('i', { class: x.id }), h('strong', {}, x.list.length), h('span', {}, x.name))))];
+    waffle(ix, groups),
+    h('div', { class: 'counts legend2' }, groups.map((x) => h('button', { onclick: () => updateDialog(x.id), 'aria-label': `${x.name}: ${x.list.length}` }, h('i', { class: x.id }), h('strong', {}, x.list.length), h('span', {}, x.name))))];
+}
+
+// The squares. Pressing one says under them which goal it is, and pressing that opens the goal.
+let square = null;
+function waffle(ix, groups) {
+  const all = groups.flatMap((x) => x.list.map((g) => ({ g, id: x.id, says: x.id === 'soon' || x.id === 'mind' ? x.name : paceText(ix, g) })));
+  if (!all.some((x) => x.g.id === square)) square = null;
+  const said = h('div', { class: 'said', 'aria-live': 'polite' });
+  const squares = all.map((x) => h('button', { type: 'button', class: x.id, 'aria-label': `${x.g.title}: ${x.id === 'behind' ? 'behind' : SAY[x.id] ?? x.name ?? x.says}`, onclick: () => { square = square === x.g.id ? null : x.g.id; tell(); } }));
+  const tell = () => {
+    const at = all.findIndex((x) => x.g.id === square);
+    squares.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === at)); b.tabIndex = i === Math.max(0, at) ? 0 : -1; });
+    const x = all[at];
+    said.replaceChildren(x ? h('a', { href: `#/goal/${x.g.id}` }, h('i', { class: x.id }), h('span', {}, h('strong', {}, x.g.title), h('small', { class: x.id === 'behind' ? 'behind' : '' }, x.says)), icon('next', 16)) : h('p', { class: 'muted' }, 'Each square is a goal. Press one to see which.'));
+  };
+  tell();
+  // One stop for the Tab key, and the arrows go from square to square.
+  const keys = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const next = step && squares[squares.indexOf(document.activeElement) + step];
+    if (next) { e.preventDefault(); next.focus(); square = all[squares.indexOf(next)].g.id; tell(); }
+  };
+  return h('div', { class: 'fill' }, h('div', { class: 'waffle', onkeydown: keys }, squares), said);
 }
 
 function week(view, _, ix) {
@@ -147,19 +171,14 @@ function parts({ ix, cats, inside, every }) {
   const loose = every.filter((g) => (app.category ? g.categoryId === app.category : !cats.some((c) => c.id === g.categoryId)));
   return { groups: [...under.map((c) => ({ id: c.id, name: c.name, list: inside(c.id) })), ...(!app.category && loose.length ? [{ id: 'none', name: 'No category', list: loose }] : [])].filter((x) => core.measured(ix, x.list).length), own: app.category ? core.measured(ix, loose) : [] };
 }
-const summed = (ix, list) => {
-  const goals = core.measured(ix, list);
-  const late = goals.filter((g) => isBehind(ix, g)).length;
-  return { p: core.mean(goals, (g) => core.progressAt(ix, g)), e: evenPace(ix, goals), late, words: late ? `${late} of ${goals.length} behind` : today() < `${app.year}-01-01` ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : goals.length === 1 ? 'On track' : `All ${goals.length} on track` };
-};
-const choose = (id, where) => { app.category = id; if (location.hash === where) on.change(); else location.hash = where; };
+const summed = (ix, list) => ({ ...sums(ix, list), e: evenPace(ix, core.measured(ix, list)) });
 
 function categories(view, _, ix) {
   const list = parts(view).groups;
   // One line, for as long as each still has room for its name.
   return h('div', { class: 'catcells', css: { '--n': list.length > 8 ? Math.ceil(list.length / 2) : list.length } }, list.map(({ id, name, list: goals }) => {
     const { p, e, late, words } = summed(ix, goals);
-    return h('button', { 'aria-label': `${name}: ${pct(p)}. ${words}`, onclick: () => choose(id, '#/goals') }, h('strong', {}, name), h('span', { class: 'big' }, pct(p)), charts.scale(p, today() < `${app.year}-01-01` ? null : e, name), h('small', { class: late ? 'behind' : '' }, words));
+    return h('button', { 'aria-label': `${name}: ${pct(p)}. ${words}`, onclick: () => categoryDialog(id) }, h('strong', {}, name), h('span', { class: 'big' }, pct(p)), charts.scale(p, today() < `${app.year}-01-01` ? null : e, name), h('small', { class: late ? 'behind' : '' }, words));
   }));
 }
 
@@ -244,11 +263,14 @@ export function boardScreen() {
   if (!core.hasBoard(app.data, app.year)) return starting(view);
   const inside = new Set(view.every);
   // With a category chosen, the board is about its goals alone.
-  const list = core.blocks(app.data, app.year).filter((b) => (b.of !== 'categories' || parts(view).groups.length > (app.category ? 0 : 1))
+  const phone = innerWidth <= 640;
+  const list = core.blocks(app.data, app.year).filter((b) => (b.of !== 'categories' || (!(phone && !app.category)) && parts(view).groups.length > (app.category ? 0 : 1))
     && (b.of !== 'focus' || (!app.category && hasFocus(view)))
     && !(app.category && isWide() && ['months', 'recent'].includes(b.of)) // Its Charts page has these, and without them it fits on one page.
     && (!app.category || kindOf(b.of) !== 'category' || idOf(b.of) === app.category) && (kindOf(b.of) !== 'goal' || inside.has(view.ix.byId.get(idOf(b.of)))));
   const root = h('div', { class: `board${app.category ? ' one' : ''}` }, fit(view.ix, list).map((b, i) => {
+    // Two short charts share a line on a phone.
+    if (phone && ['week', 'months'].includes(b.of) && b.size === 'wide') b.size = 'small';
     const t = tile(b, view);
     const title = `Options for ${t.title}.${app.category ? '' : ' Drag it or use the arrow keys to move it.'}`;
     return h('section', { class: `card tile ${b.size}`, 'data-id': b.id },
@@ -305,15 +327,16 @@ export function orbitScreen(redraw) {
     if (items.find((x) => x.id === id).inside) app.category = id;
     else picked = picked === id ? null : id;
     redraw();
-    document.querySelector('.orbitside .more')?.scrollIntoView({ block: 'nearest' });
   };
   const { p, words } = headline(ix, goals);
   const up = cats.find((c) => c.id === app.category)?.parentId ?? null;
+  const one = items.find((x) => x.goal && x.id === picked);
   return [h('section', { class: 'night' },
     h('div', { class: 'orbitbox' }, charts.orbit(items, picked, pick), h('div', { class: 'centre' }, h('strong', {}, pct(p)), h('span', {}, `of ${app.year}`))),
     h('div', { class: 'orbitside' },
       h('div', { class: 'orbithead' }, app.category && h('button', { class: 'up', onclick: () => { app.category = up; redraw(); } }, icon('back', 16), up ? categoryName(up) : 'All categories'),
-        h('h2', {}, app.category ? categoryName(app.category).split(' / ').at(-1) : 'All categories'), h('p', { class: 'muted' }, words)),
-      h('ul', {}, items.map((x, i) => h('li', {}, h('button', { 'aria-pressed': x.inside ? null : String(x.id === picked), onclick: () => pick(x.id) }, h('i', { css: { background: charts.hue(i) } }), h('span', {}, x.title, h('small', { class: x.late ? 'behind' : '' }, x.words)), h('strong', {}, pct(x.p)), x.inside ? icon('next', 16) : h('span')),
-        x.goal && x.id === picked && h('div', { class: 'between more' }, h('a', { href: `#/goal/${x.id}` }, whereText(ix, x.goal)), logButton(ix, x.goal)))))))];
+        h('h2', {}, app.category ? categoryName(app.category).split(' / ').at(-1) : 'All categories'), h('p', { class: 'muted' }, words),
+        // What is pressed is told up here, so the list never grows and the page never scrolls.
+        one && h('div', { class: 'between more' }, h('a', { href: `#/goal/${one.id}` }, h('strong', {}, one.title), h('small', {}, whereText(ix, one.goal))), logButton(ix, one.goal))),
+      h('ul', { class: items.length > 8 ? 'many' : null, css: { '--rows': items.length > 8 ? Math.ceil(items.length / 2) : items.length } }, items.map((x, i) => h('li', {}, h('button', { 'aria-pressed': x.inside ? null : String(x.id === picked), onclick: () => pick(x.id) }, h('i', { css: { background: charts.hue(i) } }), h('span', {}, x.title, h('small', { class: x.late ? 'behind' : '' }, x.words)), h('strong', {}, pct(x.p)), x.inside ? icon('next', 16) : h('span')))))))];
 }
