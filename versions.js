@@ -1,6 +1,16 @@
 // versions.js: every version of the app, newest first. Settings shows this list, and the first entry is the version in use.
 // Every change to the app gets one: x.y.0 for something new, and x.y.z for a fix. A test checks this against `main`.
 export const VERSIONS = [
+  { version: '2.5.0', date: '2026-12-31', changes: [
+    'A shorter board on the phone: every category in one row of rings, one line for each focus goal, and short charts side by side',
+    'Press a category to see its goals and progress in a small window',
+    'Focus has a Compact and a Detailed button. Each device remembers its own',
+    'Are your goals on track? Press a square to see which goal it is, and press its name to open it. The colors are named below the squares',
+    'The Update window on the phone has icons for search, filter and sort, and shows far more goals. On a computer it has a Sort button too',
+    'The daily heatmap is smaller, and on the phone it slides sideways',
+    'Orbit fits on one screen and no longer scrolls',
+    'The message after moving an idea to Done goes away after two and a half seconds',
+  ] },
   { version: '2.4.0', date: '2026-12-31', changes: [
     'Book of Mormon and New Testament goals are updated by place: pick the book, the chapter, and a verse if you like. The app counts the chapters',
     'This window: it shows what is new after each update. If a new version arrives while you are in the app, you choose to update now or later',

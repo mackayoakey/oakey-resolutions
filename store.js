@@ -4,7 +4,11 @@ import * as sources from './sources.js';
 import { canRead, readData, readOther, writeData } from './github.js';
 
 // Every app on mackayoakey.github.io shares this storage, so each key starts with "resolutions.".
-export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open', synced: 'resolutions.synced', version: 'resolutions.version' };
+export const KEY = { data: 'resolutions.data', sync: 'resolutions.sync', apps: 'resolutions.apps', access: 'resolutions.access', open: 'resolutions.open', synced: 'resolutions.synced', version: 'resolutions.version', view: 'resolutions.view' };
+
+// How this device likes to see things, such as { focus: 'compact', sort: 'late' }.
+export const viewOf = (name, usual) => load(KEY.view)?.[name] ?? usual;
+export const setView = (name, value) => keep(KEY.view, { ...load(KEY.view), [name]: value });
 
 export const load = (key) => {
   try {

@@ -1,8 +1,9 @@
 // month.js: what comes around each month: the goals to focus on, the recap, and the journal of notes and check-ins.
 import * as core from './core.js';
+import * as charts from './charts.js';
 import { catchUpDialog, waiting } from './update.js';
-import { app, categoryName, put, save, scope, today } from './store.js';
-import { MONTHS, closeDialog, date, field, formDialog, h, icon, pct, showDialog } from './ui.js';
+import { app, categoryName, on, put, save, scope, setView, today, viewOf } from './store.js';
+import { MONTHS, choice, closeDialog, date, field, formDialog, h, icon, pct, showDialog } from './ui.js';
 import { editEntry, entryText, isBehind, logButton, paceText, scaleOf, weekText } from './goals.js';
 
 const nameOf = (month, more) => date(`${month}-01`, { month: 'long', day: undefined, ...more });
@@ -19,7 +20,7 @@ function focusDialog(month) {
   const had = new Set((chosen(ix, month) ?? chosen(ix, core.monthBefore(month)) ?? []).map((g) => g.id));
   const open = all.filter((g) => had.has(g.id) || core.isMind(ix, g) || core.progressAt(ix, g) < 1);
   const groups = [...cats.map((c) => [categoryName(c.id), open.filter((g) => g.categoryId === c.id)]), ['No category', open.filter((g) => !cats.some((c) => c.id === g.categoryId))]].filter(([, l]) => l.length);
-  formDialog(`Focus for ${nameOf(month)}`, 'Up to 5 goals', groups.map(([name, list]) => h('fieldset', { class: 'picks' }, h('legend', {}, name),
+  formDialog('Focus', `Up to 5 goals for ${nameOf(month)}`, groups.map(([name, list]) => h('fieldset', { class: 'picks' }, h('legend', {}, name),
     list.map((g) => h('label', {}, h('input', { type: 'checkbox', name: 'goal', value: g.id, checked: had.has(g.id) }), h('span', {}, g.title), isBehind(ix, g) && h('small', { class: 'behind' }, 'To catch up'))))), {
     save: 'Save', onsave: (f) => {
       const goals = f.getAll('goal');
@@ -55,15 +56,17 @@ export function focusTile({ ix }) {
   const list = month && chosen(ix, month);
   const recap = newRecap();
   const picks = weekPicks(ix);
-  return { title: month && (!list || list.length) ? `Focus for ${nameOf(month)}` : recap ? 'Last month' : 'This week', body: [
+  const compact = viewOf('focus', innerWidth <= 640 ? 'compact' : 'detailed') === 'compact';
+  return { title: month && (!list || list.length) ? 'Focus' : recap ? 'Last month' : 'This week', body: [
     weekDue() && h('div', { class: 'between strip' }, h('p', {}, h('strong', {}, 'A new week. '), h('span', { class: 'muted' }, 'Five minutes to look back and pick three goals.')), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: weekDialog }, 'Start'), h('button', { class: 'btn quiet', onclick: () => { put('settings', { id: `week:${core.reviewWeek(today())}`, goals: [], skipped: true }); save(); } }, 'Not this week'))),
     picks && h('div', { class: 'strip thisweek' }, h('strong', {}, 'This week'), picks.map((g) => h('a', { href: `#/goal/${g.id}` }, g.title, h('small', {}, weekText(ix, g) || paceText(ix, g)))), h('button', { class: 'btn quiet', onclick: weekDialog }, 'Change')),
     recap && h('div', { class: 'between strip' }, h('p', {}, h('strong', {}, `${nameOf(recap.month)} is done. `), h('span', { class: 'muted' }, `${inShort(recap)}.`)), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => recapDialog(recap.month) }, 'See the recap'), h('button', { class: 'btn quiet', onclick: () => putAway(recap.month) }, 'Not now'))),
     month && !list && h('div', { class: 'between strip' }, h('p', { class: 'muted' }, 'Choose a few goals to put first this month.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => focusDialog(month) }, 'Choose goals'), h('button', { class: 'btn quiet', onclick: () => choose(month, []) }, 'Not this month'))),
-    // One card for each goal, all the same size, with the same thing in the same place.
-    list?.length > 0 && h('ul', { class: 'focus', css: { '--n': list.length } }, list.map((g) => h('li', {}, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title)), h('small', { class: isBehind(ix, g) ? 'behind' : '' }, weekText(ix, g) || paceText(ix, g)), scaleOf(ix, g),
-      h('div', { class: 'between' }, h('strong', {}, core.isMind(ix, g) ? '' : pct(core.progressAt(ix, g))), logButton(ix, g, 'btn'))))),
-  ], action: list?.length > 0 && h('button', { class: 'btn quiet', onclick: () => focusDialog(month) }, 'Change') };
+    // One line for each goal, or one card, all the same size with the same thing in the same place.
+    list?.length > 0 && (compact ? h('ul', { class: 'focuslines' }, list.map((g) => h('li', {}, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title)), h('small', { class: isBehind(ix, g) ? 'behind' : '' }, weekText(ix, g) || paceText(ix, g)),
+      core.isMind(ix, g) ? h('span') : charts.bar(core.progressAt(ix, g), g.title), h('b', {}, core.isMind(ix, g) ? '' : pct(core.progressAt(ix, g))), logButton(ix, g, 'btn')))) : h('ul', { class: 'focus', css: { '--n': list.length } }, list.map((g) => h('li', {}, h('a', { href: `#/goal/${g.id}` }, h('strong', {}, g.title)), h('small', { class: isBehind(ix, g) ? 'behind' : '' }, weekText(ix, g) || paceText(ix, g)), scaleOf(ix, g),
+      h('div', { class: 'between' }, h('strong', {}, core.isMind(ix, g) ? '' : pct(core.progressAt(ix, g))), logButton(ix, g, 'btn')))))),
+  ], action: list?.length > 0 && [h('div', { class: 'seg' }, choice('focusview', [['compact', 'Compact'], ['detailed', 'Detailed']], compact ? 'compact' : 'detailed', (v) => { setView('focus', v); on.change(); })), h('button', { class: 'btn quiet', onclick: () => focusDialog(month) }, 'Change')] };
 }
 
 // ---------- the week ----------

@@ -1,14 +1,20 @@
 // update.js: the window for updating any goal, and the guided catch-up that goes through them one at a time.
 import * as core from './core.js';
 import * as charts from './charts.js';
-import { app, appOf, categoryName, put, save, today } from './store.js';
-import { $, amount, choice, closeDialog, date, h, icon, pct, showDialog, withUnit } from './ui.js';
+import { app, appOf, categoryName, put, save, setView, today, viewOf } from './store.js';
+import { $, amount, choice, closeDialog, date, h, icon, menuButton, pct, showDialog, withUnit } from './ui.js';
 import { addEntry, checkInFields, isBehind, paceText, saveUpdate, tally, toggleDone, updateFields, weekText, whereText } from './goals.js';
 import { placeFields, placeText, readerOf, savePlace } from './reading.js';
 
 // Every goal is in one of these. The board counts them, and this window can show just one of them.
 export const GROUPS = { ok: 'On track', behind: 'Behind', done: 'Finished', soon: 'Not started yet', mind: 'Kept in mind' };
 export const groupOf = (ix, g) => ({ mind: 'mind', done: 'done', behind: 'behind', upcoming: 'soon' })[core.standing(ix, g, today()).state] ?? 'ok';
+
+let pressed = 0; // when a finger or the mouse last went down or up
+let down = false;
+for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressed = Date.now(); down = type === 'pointerdown'; }, { passive: true, capture: true });
+const pressing = () => down || Date.now() - pressed < 300;
+const afterPress = (run) => setTimeout(() => (down ? afterPress(run) : run()), 30);
 
 // Rows of goals whose numbers are changed right where they are. Every row stays in place while its numbers are brought up to
 // date, so moving from one to the next never loses the keyboard's place. day() is the date the updates are for.
@@ -17,7 +23,8 @@ function sheet(day, changed = () => {}) {
   const opened = new Set(); // goals whose sub-goals are unfolded
   const saved = new Map(); // what was saved here, by goal: { entry, before }
   const refresh = () => { const ix = core.index(app.data); for (const part of parts.values()) part(ix); changed(ix); };
-  const done = () => { save(); refresh(); };
+  // A press that leaves a number saves it. The rows are brought up to date after that press, so nothing moves from under it.
+  const done = () => { save(); if (pressing()) afterPress(refresh); else refresh(); };
 
   // Changing a goal twice in a row corrects the first change, so its history has one update and not two.
   function record(goal, value, add) {
@@ -76,14 +83,16 @@ function sheet(day, changed = () => {}) {
     }
     const money = /^[$€£]/.test(goal.unit ?? '');
     const of = h('span', { class: 'upof' });
-    const field = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next', onfocus: () => field.select(), onkeydown: (e) => {
-      if (e.key === 'Escape' && field.value !== shown) { e.preventDefault(); e.stopPropagation(); field.value = shown; }
+    let typed = false; // what is being typed is never written over
+    const field = h('input', { type: 'text', inputmode: 'decimal', oninput: () => { typed = true; }, autocomplete: 'off', enterkeyhint: 'next', onfocus: () => field.select(), onkeydown: (e) => {
+      if (e.key === 'Escape' && field.value !== shown) { e.preventDefault(); e.stopPropagation(); typed = false; field.value = shown; }
       if (e.key !== 'Enter') return;
       e.preventDefault();
       const all = [...field.closest('.updates').querySelectorAll('.upset input')];
       (all[all.indexOf(field) + 1] ?? field).focus();
       if (document.activeElement === field) field.blur();
     }, onchange: () => {
+      typed = false;
       const { now } = tally(core.index(app.data), goal, day());
       const next = field.value.trim() === shown ? null : core.readNumber(field.value, now);
       if (next == null || next === now) return void (field.value = shown);
@@ -94,7 +103,7 @@ function sheet(day, changed = () => {}) {
     return { el: h('label', { class: 'upset' }, money && h('span', {}, goal.unit[0]), field, of), update: (ix) => {
       const { now, of: target, when } = tally(ix, goal, day());
       shown = String(Math.round(now * 100) / 100);
-      field.value = shown;
+      if (!typed) field.value = shown;
       field.setAttribute('aria-label', `${goal.title}, ${when || 'now'}, in ${goal.unit || 'all'}`);
       of.textContent = `${goal.kind === 'level' ? 'now, goal' : 'of'} ${withUnit(target, goal.unit)}${when ? ` ${when}` : ''}`;
     } };
@@ -171,12 +180,24 @@ function form(goal, saved) {
   } }, mind ? checkInFields(goal) : updateFields(goal), error, h('button', { class: 'btn primary big' }, mind ? 'Save check-in' : 'Save'));
 }
 
+// The orders the goals can be in. Anything but the first makes one list of all of them.
+const SORTS = { category: 'By category', late: 'Furthest behind first', least: 'Least progress first', most: 'Most progress first', oldest: 'Longest since an update', name: 'A to Z' };
+function sorted(ix, goals, by) {
+  const now = new Map(goals.map((g) => {
+    const st = core.standing(ix, g, today());
+    const last = Math.max(0, ...core.family(ix, g).flatMap((x) => ix.entries(x.id).map((e) => new Date(e.date).getTime())));
+    return [g.id, { late: core.isMind(ix, g) || st.p >= 1 ? 9 : st.p - st.e, least: core.isMind(ix, g) ? 9 : st.p, most: core.isMind(ix, g) ? 9 : -st.p, oldest: last }];
+  }));
+  return [...goals].sort((a, b) => (by === 'name' ? 0 : now.get(a.id)[by] - now.get(b.id)[by]) || a.title.localeCompare(b.title, undefined, { numeric: true }));
+}
+
 // The whole year's goals, a panel of its own color for each category. Everything is saved as soon as it is changed.
 export function updateDialog(group = 'all') {
   let shown = group;
   let place = app.category ?? 'all'; // the category in view
   const when = h('input', { type: 'date', value: today(), max: today(), 'aria-label': 'The day these updates are for', onchange: () => { if (!when.value) when.value = today(); refresh(); } });
   const search = h('input', { type: 'search', placeholder: 'Find a goal', 'aria-label': 'Find a goal', autocomplete: 'off', oninput: () => draw() });
+  let sort = SORTS[viewOf('sort')] ? viewOf('sort') : 'category';
   const rail = h('nav', { class: 'uprail', 'aria-label': 'Categories' });
   const chips = h('div', { class: 'chips small', role: 'group', 'aria-label': 'Which goals' });
   const list = h('div', { class: 'updates' });
@@ -195,6 +216,7 @@ export function updateDialog(group = 'all') {
     const pick = (k) => () => { shown = k; search.value = ''; draw(); };
     chips.replaceChildren(...[['all', here.length], ...Object.keys(GROUPS).map((k) => [k, by.filter((v) => v === k).length])].filter(([k, n]) => n || k === shown)
       .map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === shown), onclick: pick(k) }, GROUPS[k] ?? 'All', h('small', {}, n))));
+    see.textContent = `Show ${here.filter((g) => shown === 'all' || groupOf(ix, g) === shown).length} goals`;
     const entry = (id, name, goals) => goals.length > 0 && h('button', { type: 'button', 'aria-pressed': String(id === place), css: { '--c': id === 'all' ? 'var(--ink)' : charts.catColor(id) }, onclick: () => { place = id; search.value = ''; draw(); } },
       h('i', { 'aria-hidden': 'true' }), h('span', {}, name), h('small', {}, goals.length));
     rail.replaceChildren(...[entry('all', 'All goals', all), ...mains.map((c) => entry(c.id, c.name, all.filter((g) => mainOf(g) === c.id))), entry('none', 'No category', all.filter((g) => mainOf(g) === 'none'))].filter(Boolean));
@@ -221,21 +243,45 @@ export function updateDialog(group = 'all') {
         subs.map(([title, l]) => [h('h4', {}, title), h('ul', {}, l.map((g) => row(ix, g)))]),
         auto.length > 0 && h('details', { class: 'upauto', open: words.length > 0 || shown !== 'all' || !byHand.length }, h('summary', {}, `${auto.length} ${auto.length === 1 ? 'updates by itself' : 'update by themselves'}, from ${[...new Set(auto.map(appOf))].join(' and ')}`), h('ul', {}, auto.map((g) => row(ix, g)))));
     };
-    list.replaceChildren(...[...mains.map((c) => panel(c.id, c.name)), panel('none', 'No category')].filter(Boolean));
+    list.replaceChildren(...(sort === 'category' ? [...mains.map((c) => panel(c.id, c.name)), panel('none', 'No category')]
+      : [goals.length > 0 && h('section', { class: 'uppanel flat', css: { '--c': place === 'all' ? 'var(--ink)' : charts.catColor(place) } }, h('h3', {}, h('span', {}, SORTS[sort]), h('small', {}, `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}`)), h('ul', {}, sorted(ix, goals, sort).map((g) => row(ix, g))))]).filter(Boolean));
+    // On a phone the choices are folded away, so what they hide is said in one line.
+    const on = [place !== 'all' && (cats.find((c) => c.id === place)?.name ?? 'No category'), shown !== 'all' && GROUPS[shown], when.value !== today() && `For ${date(when.value)}`].filter(Boolean);
+    now.hidden = !on.length;
+    now.replaceChildren(h('span', {}, on.join(', ')), h('button', { type: 'button', class: 'btn quiet', onclick: () => { place = 'all'; shown = 'all'; when.value = today(); draw(); } }, 'Clear'));
+    tools.filter.classList.toggle('on', on.length > 0);
     if (!goals.length) list.append(h('p', { class: 'muted upnone' }, words.length ? 'No goal by that name.' : 'No goals here.'));
     list.scrollTop = 0;
     refresh();
   }
   const left = waiting().length;
-  showDialog('Update goals', null, h('div', { class: 'upbox' }, rail, h('div', { class: 'upmain' },
-    h('div', { class: 'uptools' }, search, h('label', { class: 'upday' }, h('span', {}, 'For'), when), left > 0 && h('button', { type: 'button', class: 'btn guided', onclick: catchUpDialog }, `One at a time (${left})`)),
-    chips, today() < `${app.year}-01-01` && h('p', { class: 'muted uphint' }, `${app.year} has not started. What you enter now already counts toward it.`), list)));
+  const now = h('div', { class: 'upnow', hidden: true });
+  const see = h('button', { type: 'button', class: 'btn primary upsee', onclick: () => fold('filtering') });
+  // On a phone search and filters open from the icons at the top, one at a time.
+  const fold = (name) => {
+    for (const x of ['finding', 'filtering']) box.classList.toggle(x, x === name && !box.classList.contains(x));
+    tools.search.setAttribute('aria-expanded', String(box.classList.contains('finding')));
+    tools.filter.setAttribute('aria-expanded', String(box.classList.contains('filtering')));
+    if (box.classList.contains('finding')) search.focus();
+    else if (search.value) { search.value = ''; draw(); }
+  };
+  const sorter = (cls, content) => menuButton({ label: 'Sort', cls, content, items: () => Object.entries(SORTS).map(([id, label]) => ({ label, checked: id === sort, run: () => { sort = id; setView('sort', id); draw(); } })) });
+  const tools = {
+    search: h('button', { type: 'button', class: 'icon', 'aria-label': 'Search', 'aria-expanded': 'false', onclick: () => fold('finding') }, icon('search', 20)),
+    filter: h('button', { type: 'button', class: 'icon', 'aria-label': 'Filter', 'aria-expanded': 'false', onclick: () => fold('filtering') }, icon('filter', 20)),
+    sort: sorter('icon', icon('sort', 20)),
+  };
+  const box = h('div', { class: 'upbox' }, rail, h('div', { class: 'upmain' },
+    h('div', { class: 'uptools' }, search, h('label', { class: 'upday' }, h('span', {}, 'For'), when), h('div', { class: 'upsort' }, sorter('btn', [icon('sort', 16), 'Sort'])), left > 0 && h('button', { type: 'button', class: 'btn guided', onclick: catchUpDialog }, `One at a time (${left})`)),
+    chips, see, now, today() < `${app.year}-01-01` && h('p', { class: 'muted uphint' }, `${app.year} has not started. What you enter now already counts toward it.`), list));
+  showDialog('Update goals', null, box);
   $('dialog').classList.add('wide', 'updating');
   $('dialog').querySelector('.dhead > div').append(h('p', { class: 'muted' }, 'Change any number. It saves by itself.'));
+  $('dialog').querySelector('.dhead > .icon').before(h('div', { class: 'uptoolbar' }, tools.search, tools.filter, tools.sort));
   draw();
   // On a phone this would open the keyboard over the list.
   if (matchMedia('(hover: hover)').matches) search.focus();
-  else $('dialog').querySelector('.uprail [aria-pressed="true"]')?.focus();
+  else $('dialog').querySelector('.dhead > .icon').focus({ focusVisible: false });
 }
 
 // ---------- catching up ----------

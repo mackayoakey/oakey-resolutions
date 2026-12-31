@@ -100,9 +100,11 @@ export function heatmap(ix, goals, year, onday) {
             : h('span', { class: cls, 'data-tip': d > now ? null : `${date(d, { weekday: 'short' })}: no updates` });
         })));
   };
-  // A phone is too narrow for a whole year side by side, so it gets one half above the other.
-  const half = days.findIndex((d) => d.slice(5, 7) === '07');
-  return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, innerWidth <= 640 ? [block(days.slice(0, half)), block(days.slice(half))] : block(days),
+  // On a phone the year is wider than the screen and slides sideways, starting with today in view.
+  const box = h('div', { class: 'heatslide' }, block(days));
+  const start = () => { const cell = box.querySelector('.today') ?? (now > days.at(-1) ? box.querySelector('.cells').lastChild : null); if (cell) box.scrollLeft = cell.offsetLeft - box.clientWidth * 0.75; };
+  new ResizeObserver((_, seen) => { if (box.clientWidth) { start(); seen.disconnect(); } }).observe(box);
+  return h('div', { class: 'heats', role: 'group', 'aria-label': `Days with an update in ${year}: ${acts.size}` }, box,
     h('p', { class: 'legend', 'aria-hidden': 'true' }, 'Less', [0, 1, 2, 3, 4].map((n) => h('i', { class: `l${n}` })), 'More'));
 }
 

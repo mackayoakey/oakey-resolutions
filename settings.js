@@ -65,7 +65,7 @@ const ideaRow = (i) => {
   return h('li', { 'data-id': i.id }, grip(`Move “${short}”. Drag it, or use the arrow keys.`),
     h('button', { class: 'idea', 'aria-label': `Edit: ${short}`, onclick: () => ideaDialog(i) }, h('span', { class: 'prewrap' }, i.text), h('small', {}, `Added ${moment(i.createdAt)}`)),
     h('button', { class: 'btn quiet', 'aria-label': `Move to ${WHEN[other]}: ${short}`, onclick: () => { put('ideas', { ...i, when: other, order: Math.min(0, ...core.ideas(app.data, other).map((x) => x.order)) - 1 }); save(); } }, WHEN[other]),
-    h('button', { class: 'icon', 'aria-label': `Done: ${short}`, onclick: () => { put('ideas', { ...i, sentAt: Date.now() }); save(); toast('Moved to Done', () => { put('ideas', { ...i, sentAt: null }); save(); }); } }, icon('check', 18)));
+    h('button', { class: 'icon', 'aria-label': `Done: ${short}`, onclick: () => { put('ideas', { ...i, sentAt: Date.now() }); save(); toast('Moved to Done', () => { put('ideas', { ...i, sentAt: null }); save(); }, 2500); } }, icon('check', 18)));
 };
 
 const ideaDialog = (i) => formDialog('Edit idea', `Added ${moment(i.createdAt)}${i.sentAt ? `. Done ${moment(i.sentAt)}` : ''}`, [
@@ -95,7 +95,7 @@ function listButtons(when) {
     const sentAt = Date.now();
     for (const i of list) put('ideas', { ...i, sentAt });
     save();
-    toast(`Moved ${list.length} ${list.length === 1 ? 'idea' : 'ideas'} to Done`, () => { for (const i of list) put('ideas', i); save(); });
+    toast(`Moved ${list.length} ${list.length === 1 ? 'idea' : 'ideas'} to Done`, () => { for (const i of list) put('ideas', i); save(); }, 2500);
   } }, 'Move all to Done')];
 }
 
